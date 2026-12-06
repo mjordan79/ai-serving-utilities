@@ -37,6 +37,7 @@ ENV_FILE="${PROJECT_DIR}/.env"
 parse_project_env "$ENV_FILE"
 resolve_base_url
 recover_api_key
+fetch_server_version
 
 WARMUP_LOG="${SCRIPT_DIR}/results/warmup_$(date +%Y%m%d_%H%M%S).log"
 mkdir -p "${SCRIPT_DIR}/results"
@@ -80,6 +81,7 @@ log "═════════════════════════
 log "  WARMUP — Triton kernel pre-compilation"
 log "  Deployment: ${MODEL_SELECTOR}"
 log "  Target: ${BASE_URL}"
+log "  Server: ${SERVER_LABEL}"
 log "═══════════════════════════════════════════════════════════"
 
 # ── Phase 1: Health check ───────────────────────────────────────────────────

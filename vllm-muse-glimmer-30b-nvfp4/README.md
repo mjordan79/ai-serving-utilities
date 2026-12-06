@@ -279,7 +279,7 @@ Hardened against the [vLLM security docs](https://docs.vllm.ai/en/latest/usage/s
 
 ## Notes
 
-- **vLLM image:** the deployment builds on `vllm/vllm-openai:v0.31.0` (pinned numeric tag, same pattern as the other stacks). v0.28.0 is the first plain release with the native `muse_glimmer` tool-call parser and first-class configs; `v0.27.1` contains none of them and fails at boot (`KeyError: invalid tool call parser: muse_glimmer`). Do not downgrade to a numeric tag below 0.28.0.
+- **vLLM image:** the deployment builds on `vllm/vllm-openai:v0.32.0` (pinned numeric tag, same pattern as the other stacks). v0.28.0 is the first plain release with the native `muse_glimmer` tool-call parser and first-class configs; `v0.27.1` contains none of them and fails at boot (`KeyError: invalid tool call parser: muse_glimmer`). Do not downgrade to a numeric tag below 0.28.0.
 - **`MAX_MODEL_LEN`:** the `.env` and the `.env.example` both ship `MAX_MODEL_LEN=auto` (the example keeps `131072` as a commented reference); the effective context is whatever fits the KV pool budget at boot -- confirm the resolved value in the boot log.
 - **`--generation-config auto`:** if the image rejects the flag on startup, remove the `GENERATION_CONFIG` block from `entrypoint.sh` and rebuild -- sampling then comes from the request payloads. Do **not** run the model greedy either way.
 - **Coexistence with the Qwen deployment:** the two stacks run side by side -- separate compose project names, containers (`vllm-museglimmer-server` vs `vllm-qwen-server`), host ports (`1236` vs `1235`), HF cache and API-key volumes.

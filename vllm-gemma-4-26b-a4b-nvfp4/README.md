@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Google%20Gemma-412991?style=flat-square&logo=google&logoColor=white" alt="Google Gemma">
 </a>
 <a href="https://github.com/vllm-project/vllm">
-  <img src="https://img.shields.io/badge/vLLM%20v0.31.0-4B8BBE?style=flat-square" alt="vLLM v0.31.0">
+  <img src="https://img.shields.io/badge/vLLM%20v0.32.0-4B8BBE?style=flat-square" alt="vLLM v0.32.0">
 </a>
 <a href="https://github.com/docker">
   <img src="https://img.shields.io/badge/Docker-EE5A24?style=flat-square" alt="Docker">
@@ -228,7 +228,7 @@ All parameters are in `docker-compose.yml` under `environment` (values marked *f
 ## Notes
 
 - **API Key:** enabled by default (`ENABLE_API_KEY=true`). An `sk-<uuid>` is auto-generated on first run and saved to the `vllm-keys` volume at `/root/.vllm-key/.api_key`. Retrieve it with `docker exec vllm-gemma4-server cat /root/.vllm-key/.api_key`. To use a fixed key, set `VLLM_API_KEY` in `.env` (gitignored; compose passes it through and the entrypoint uses it instead of generating one). To disable, change `- ENABLE_API_KEY` to `- ENABLE_API_KEY=false` in `docker-compose.yml`.
-- **MTP (Multi-Token Prediction):** the Gemma 4 checkpoint has no MTP layers -- the model config declares none (unlike the Nemotron 3.5 stack in this repo, whose checkpoint does). vLLM 0.31.0 accepts the `mtp` speculative method; on this model there is simply nothing to draft from. Keep `ENABLE_MTP=false`.
+- **MTP (Multi-Token Prediction):** the Gemma 4 checkpoint has no MTP layers -- the model config declares none (unlike the Nemotron 3.5 stack in this repo, whose checkpoint does). vLLM 0.32.0 accepts the `mtp` speculative method; on this model there is simply nothing to draft from. Keep `ENABLE_MTP=false`.
 - **Per-request spec-decode metrics:** `PER_REQUEST_SPEC_DECODE_METRICS` (default `none`) controls the experimental `metrics.speculative_decoding` response field: `summary` adds mean acceptance length, draft acceptance rate and a step-by-draft-length histogram; `detailed` additionally records the ordered per-step accepted/proposed arrays. Reported only for single-sequence requests (`n=1`); independent of `DISABLE_LOG_STATS`. vLLM refuses to start if set to a non-`none` value while speculative decoding is disabled -- in this stack MTP is off, so the variable must stay `none`.
 - **VRAM:** with `GPU_MEMORY_UTILIZATION=0.88` on 32 GB, the engine gets ~28.2 GB; this stack coexists with the live Qwen stack on the same card.
 - **HuggingFace Cache:** the cache is mounted at `/root/.cache/huggingface` and persists across container restarts.
@@ -247,7 +247,7 @@ All parameters are in `docker-compose.yml` under `environment` (values marked *f
 2. **Do not force `ATTENTION_BACKEND`:** the mm-prefix path needs a backend with `support_mm_prefix()`; FlashInfer does not. Leave `ATTENTION_BACKEND` empty (auto-select) and set a value only with a backend validated for this stack.
 3. **KV cache FP8 is unvalidated** for Gemma 4 on the target platform -- `KV_CACHE_DTYPE=auto`.
 4. **MTP:** the Gemma 4 checkpoint has no MTP layers; `ENABLE_MTP` must remain `false`.
-5. **transformers:** no pin -- vLLM 0.31.0 handles the Gemma 4 hybrid config natively. If a "heterogeneous config" error reproduces, add `RUN pip install "transformers<5.15"` to the Dockerfile and rebuild.
+5. **transformers:** no pin -- vLLM 0.32.0 handles the Gemma 4 hybrid config natively. If a "heterogeneous config" error reproduces, add `RUN pip install "transformers<5.15"` to the Dockerfile and rebuild.
 6. **Per-request media kwargs are rejected:** vLLM 0.31 drops per-request `mm_processor_kwargs` / `media_io_kwargs` unless the server is started with `--trust-request-mm-kwargs`. The entrypoint does not enable that flag, so any client sending those fields gets a request error (the text-only benchmark suite is unaffected).
 
 ## VRAM escalation ladder

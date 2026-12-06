@@ -60,6 +60,7 @@ ENV_FILE="${PROJECT_DIR}/.env"
 parse_project_env "$ENV_FILE"
 resolve_base_url
 recover_api_key
+fetch_server_version
 
 # ── Build MODEL_LABEL from MODEL_NAME + QUANTIZATION ────────────────────────
 
@@ -122,6 +123,7 @@ echo ""
 print_box "BENCHMARK SUITE" \
     "Deployment : ${MODEL_SELECTOR}" \
     "Target     : ${BASE_URL}" \
+    "Server     : ${SERVER_LABEL}" \
     "Model      : ${MODEL_LABEL:-unknown}" \
     "Iters      : ${ITERATIONS}" \
     "Output     : ${MODEL_SAFE}"
@@ -195,7 +197,7 @@ print_box "GENERATING REPORT" \
 {
     # Read TSV data (skip header)
     tail -n +2 "$TSV_FILE"
-} | write_markdown_summary "$MD_FILE" "${MODEL_LABEL:-unknown}"
+} | write_markdown_summary "$MD_FILE" "${MODEL_LABEL:-unknown}" "$SERVER_LABEL"
 
 # ── Summary table ───────────────────────────────────────────────────────────
 

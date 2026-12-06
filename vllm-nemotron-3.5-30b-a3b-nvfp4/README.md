@@ -6,7 +6,7 @@ checkpoint (ModelOpt NVFP4 W4A16) from HuggingFace.
 - **Producer:** NVIDIA -- **Publisher:** NVIDIA
 - **Architecture:** hybrid Mamba (SSM) + MoE attention -- 30B total parameters, ~3B active per token. Because of the hybrid layout the stack pins the V2 model runner explicitly (see *Known issues*) and applies Mamba-cache flags that a plain dense model would not use.
 - **Model ID:** `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4` (~18 GB download)
-- **Base image:** `vllm/vllm-openai:v0.31.0` (current stable vLLM release). The default `modelopt_mixed` quantization flag is vLLM 0.30-only, so this stack's minimum is v0.30.0
+- **Base image:** `vllm/vllm-openai:v0.32.0` (pinned numeric tag, same pattern as the other stacks). The default `modelopt_mixed` quantization flag is vLLM 0.30-only, so this stack's minimum is v0.30.0
 - **vLLM flags:** base-recipe args (flashinfer Mamba backend, `align` cache mode, prefix caching) + NVFP4 variant (fp8 KV cache, MoE kernel auto-selected per model part: MARLIN for the quantized main model, a triton-family backend for the unquantized MTP draft MoE) + built-in MTP speculative decoding (3 speculative tokens per step). Hopper-only overrides are exposed but **off by default** (see *Hopper-only overrides*): this repo targets an RTX 5090 (sm_120), which the recipe does not list.
 - **Local endpoint:** `http://localhost:1237` -- container `vllm-nemotron-server`
 - **Reverse proxy (optional):** `docker-compose.proxy.yml` on DuckDNS (`your-domain.duckdns.org`) -- see *Reverse Proxy (optional)*. Only one stack may hold ports 80/443 at a time (Qwen on 1235, Muse on 1236, this stack on 1237, Qwen-SGLang on 1238, Gemma 4 on 1239).

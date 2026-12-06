@@ -162,6 +162,34 @@ recover_api_key() {
     export API_KEY
 }
 
+# Fetch the inference server's version for report provenance.
+# vLLM exposes GET /version (no auth required) on its direct port; the
+# reverse-proxy allowlist blocks non-/v1 paths, so probe the direct port
+# first and fall back to BASE_URL. Engines without a /version route
+# (e.g. SGLang) yield an empty SERVER_VERSION. Never fails the run.
+# Exports:
+#   SERVER_VERSION — raw version string, or empty when unreportable
+#   SERVER_LABEL   — display-ready, e.g. "vllm v0.32.0" or
+#                   "sglang (version not reported)"
+fetch_server_version() {
+    SERVER_VERSION=""
+    local url resp
+    for url in "http://localhost:${DIRECT_PORT}/version" "${BASE_URL%/}/version"; do
+        resp=$(curl -sS -k --max-time 5 "$url" 2>/dev/null || true)
+        [[ -n "$resp" ]] || continue
+        SERVER_VERSION=$(printf '%s' "$resp" \
+            | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+        [[ -n "$SERVER_VERSION" ]] && break
+    done
+    if [[ -n "$SERVER_VERSION" ]]; then
+        SERVER_LABEL="${MODEL_ENGINE} v${SERVER_VERSION}"
+    else
+        SERVER_LABEL="${MODEL_ENGINE} (version not reported)"
+    fi
+    export SERVER_VERSION SERVER_LABEL
+    return 0
+}
+
 # ── JSON helpers (replaces jq) ──────────────────────────────────────────────
 
 # Escape a string for JSON embedding
@@ -544,6 +572,7 @@ print_table_row() {
 write_markdown_summary() {
     local output_file="$1"
     local model_label="$2"
+    local server_label="${3:-server (version not reported)}"
     local timestamp
     timestamp=$(date '+%Y-%m-%d %H:%M:%S %Z')
 
@@ -552,6 +581,7 @@ write_markdown_summary() {
 
 - **Date:** ${timestamp}
 - **Target:** ${BASE_URL}
+- **Server:** ${server_label}
 - **Model:** ${model_label}
 
 ## Results
