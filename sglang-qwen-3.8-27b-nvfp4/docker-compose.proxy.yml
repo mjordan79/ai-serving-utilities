@@ -14,7 +14,7 @@ services:
       - LETSENCRYPT_EMAIL
 
   docker-gen:
-    image: nginxproxy/docker-gen:0.17.2
+    image: nginxproxy/docker-gen:0.18.0
     container_name: sglang-docker-gen
     restart: unless-stopped
 
@@ -93,7 +93,7 @@ services:
       - sglang
 
   acme-companion:
-    image: nginxproxy/acme-companion:2.8.2
+    image: nginxproxy/acme-companion:2.8.3
     container_name: sglang-acme
     restart: unless-stopped
 
