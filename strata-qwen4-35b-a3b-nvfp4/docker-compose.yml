@@ -1,0 +1,137 @@
+# Pinned project name: decouples compose state (volumes, networks) from the
+# folder name.
+name: strata-qwen4-35b-a3b-nvfp4
+
+# ============================================================
+#  Strata — Qwen4-35B-A3B (GGUF) — base service, single RTX 5090
+#
+#  Model: Qwen4-35B-A3B (35B-total / 3B-active MoE), Unsloth UD-Q4_K_XL
+#  GGUF (~36 GB). Fits one 32 GB card: the ~3B active trunk + a small KV
+#  live in VRAM, the expert arena stays in host RAM behind the looped
+#  transformer (LOOP). MTP drafting is on via DRAFTING=auto.
+#
+#  Thin build: Dockerfile layers only entrypoint.sh (key sync into the
+#  strata-keys volume) on the official image, which it pins as
+#  ARG BASE_IMAGE (bump the tag there to track a release). The official
+#  entrypoint then maps the environment variables below to `strata launch`
+#  flags (an unset var = Strata's own default).
+#
+#  Volumes: strata-data:/data (model + state + tune cache) and
+#  strata-keys:/keys (the API key file — it survives independently of the
+#  model data, same convention as the classic sglang-keys volume).
+#
+#  First boot downloads the model (~36 GB) and runs a one-time tune, so it
+#  takes a while (minutes on a fast link, ~40+ min otherwise). The health-
+#  check below keeps the container "starting" (not "unhealthy") through that
+#  window.
+#
+#  Usage:
+#    docker compose up -d --build                  # serve (no HTTPS)
+#    docker compose --profile proxy up -d --build  # serve behind nginx/HTTPS
+#    docker compose logs -f strata                 # watch first boot
+#
+#  Config lives in .env (never committed); see .env.example.
+# ============================================================
+
+services:
+  strata:
+    # Thin build over the official image: the Dockerfile pins the base tag
+    # (ARG BASE_IMAGE; the Qwen4 engine requires >= 0.2.26). To track a new
+    # release bump it there, then:  docker compose up -d --build
+    image: strata-qwen4-server
+    build: .
+    container_name: strata-qwen4-server
+    restart: unless-stopped
+    shm_size: "2gb"            # IPC scratch; shared with the host
+    ipc: host                  #   (SGLang-style; avoids /dev/shm sizing issues)
+
+    # Pass-through from .env. A var is only set when .env defines it; an
+    # unset var stays empty, and the built-in entrypoint omits the matching
+    # flag — Strata then applies its own built-in default.
+    environment:
+      # Model identity & behaviour
+      FAMILY: ${FAMILY:-}
+      MODEL: ${MODEL:-}
+      ALLOW_DOWNLOAD: ${ALLOW_DOWNLOAD:-}
+      KV: ${KV:-}
+      DRAFTING: ${DRAFTING:-}
+      LOOP: ${LOOP:-}
+      VISION: ${VISION:-}
+      TUNE: ${TUNE:-}
+      # Optional (empty = Strata default)
+      CONTEXT: ${CONTEXT:-}
+      PARALLEL: ${PARALLEL:-}
+      DRAFT_VOCAB: ${DRAFT_VOCAB:-}
+      GPU: ${GPU:-}
+      MODEL_PATH: ${MODEL_PATH:-}
+      # Credentials. API_KEY fixed in .env = deterministic key for clients.
+      # The entrypoint wrapper mirrors it to /keys/api-key (strata-keys
+      # volume); if it were empty the wrapper reuses the volume's key, or
+      # lets Strata generate one (dumped to the same file on a clean stop)
+      # — same convention as the classic sglang-keys volume.
+      API_KEY: ${API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+      # Local timezone for logs.
+      TZ: Europe/Rome
+
+    # 1240 (host) -> 8080 (container, Strata's internal port). The proxy
+    # overlay does NOT drop it (compose merges ports lists; the overlay's
+    # empty `ports: []` adds nothing) — it stays open as the local entry,
+    # while the public one is nginx on :443 (same behaviour as the classic
+    # stacks).
+    ports:
+      - "${PORT_HOST:-1240}:8080"
+
+    # Model + state + tune cache. Fresh download on first boot; reused on
+    # every restart. The API key lives on its own volume (strata-keys),
+    # mirroring the classic sglang-keys convention.
+    volumes:
+      - strata-data:/data
+      - strata-keys:/keys
+
+    # One GPU (the RTX 5090).
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+    # GPU-allocator (CUDA pinned memory) headroom.
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+
+    # Clean drain: SIGTERM -> `strata launch --stop`. Give it time for the
+    # MoE to flush its KV before the container exits.
+    stop_grace_period: 2m
+
+    # Official healthcheck from the base image: GET /v1/models with the API
+    # key, healthy only once the server answers with a model loaded. First
+    # boot downloads ~36 GB + a one-time tune, so start_period is long;
+    # "starting" is not "unhealthy".
+    healthcheck:
+      test: ["CMD", "/opt/strata/healthcheck.sh"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 7200s      # 2h — matches the base image's own healthcheck
+
+    networks:
+      strata-net: null
+
+volumes:
+  # Explicit names = deterministic volumes (the project name is pinned
+  # above), so state survives even if the folder or compose file moves.
+  strata-data:
+    name: strata-qwen4-35b-a3b-nvfp4_strata-data
+  strata-keys:
+    name: strata-qwen4-35b-a3b-nvfp4_strata-keys
+
+networks:
+  strata-net:
+    driver: bridge
+    # attachable: the proxy services join this network from the overlay file.
+    attachable: true

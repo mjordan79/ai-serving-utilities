@@ -1,0 +1,8 @@
+{{/*
+  Intentionally a no-op.
+  The Strata app is a fixed, single upstream (strata-qwen4-server:8080),
+  hardcoded in nginx/default.conf. This template exists only so docker-gen
+  has a valid template to watch; it renders nothing. If you add more
+  services, build per-service server blocks here.
+*/}}
+{{ range $key, $val := .Env }}{{ end }}

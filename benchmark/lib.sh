@@ -15,7 +15,7 @@ set -euo pipefail
 # directory only requires updating this table.
 MODEL_QWEN_DIR="vllm-qwen-3.8-27b-nvfp4"
 MODEL_MUSE_DIR="vllm-muse-glimmer-30b-nvfp4"
-MODEL_SGLANG_DIR="sglang-qwen-3.8-27b-nvfp4"
+MODEL_SGLANG_DIR="sglang-qwen3.8-27b-nvfp4"
 MODEL_NEMOTRON_DIR="vllm-nemotron-3.5-30b-a3b-nvfp4"
 MODEL_GEMMA4_DIR="vllm-gemma-4-26b-a4b-nvfp4"
 
