@@ -48,13 +48,14 @@ The model is selected as the first positional argument (default `qwen`):
 | `nemotron` | `vllm-nemotron-3.5-30b-a3b-nvfp4/` | `vllm-nemotron-server` | 1237 |
 | `sglang` | `sglang-qwen3.8-27b-nvfp4/` | `sglang-qwen-server` | 1238 |
 | `gemma4` | `vllm-gemma-4-26b-a4b-nvfp4/` | `vllm-gemma4-server` | 1239 |
+| `qwen4-strata` | `strata-qwen4-35b-a3b-nvfp4/` | `strata-qwen4-server` | 1240 |
 
-The mapping lives in `lib.sh` (`MODEL_QWEN_DIR` / `MODEL_MUSE_DIR` / `MODEL_SGLANG_DIR` / `MODEL_NEMOTRON_DIR` / `MODEL_GEMMA4_DIR`) -- renaming a deployment directory only requires updating that table. The host port and container name are parsed from the selected model's `docker-compose.yml`, and all other variables come from its `.env`:
+The mapping lives in `lib.sh` (`MODEL_QWEN_DIR` / `MODEL_MUSE_DIR` / `MODEL_SGLANG_DIR` / `MODEL_NEMOTRON_DIR` / `MODEL_GEMMA4_DIR` / `MODEL_STRATA_DIR`) -- renaming a deployment directory only requires updating that table. The host port and container name are parsed from the selected model's `docker-compose.yml`, and all other variables come from its `.env`:
 
 | .env Variable | Auto-Derived | Used For |
 |---------------|--------------|----------|
 | `LETSENCRYPT_DOMAIN` | -> `BASE_URL` | `https://<domain>` if the domain resolves, else `http://localhost:<port>` (port from the model's compose) |
-| *(docker -> .env)* | -> `API_KEY` | Recovered live from the running container via `docker exec <container>` / `docker compose exec`; if docker is unreachable (e.g. WSL without interop), falls back to `VLLM_API_KEY` from the model's `.env`, then an interactive prompt |
+| *(docker -> .env)* | -> `API_KEY` | Recovered live from the running container via `docker exec <container>` / `docker compose exec`; if docker is unreachable (e.g. WSL without interop), falls back to `VLLM_API_KEY` from the model's `.env`, then an interactive prompt. The Strata stack names the variable `API_KEY` (not `VLLM_API_KEY`); if it is already set in the environment, that value is used as the fallback |
 | `MODEL_NAME` | -> `MODEL_LABEL` | Result directory naming |
 | `QUANTIZATION` | -> `MODEL_LABEL` | Appended to model label (e.g., `unsloth/Qwen3.8-27B-NVFP4 (compressed-tensors)`) |
 
@@ -81,6 +82,7 @@ bash warmup.sh            # default model (qwen)
 bash warmup.sh muse       # target Muse Glimmer (vLLM)
 bash warmup.sh sglang     # target Qwen 3.8 27B (SGLang)
 bash warmup.sh nemotron   # target Nemotron 3.5 30B A3B (vLLM)
+bash warmup.sh qwen4-strata  # target Qwen4 35B A3B (Strata)
 ```
 
 Auto-detects the selected model's `.env`, recovers the API key via Docker, and sends diverse prompts to pre-compile Triton kernels. **Skip this and your first iteration will be artificially slow.**
@@ -100,10 +102,14 @@ bash run.sh sglang
 # All tests, Nemotron 3.5 30B A3B (vLLM)
 bash run.sh nemotron
 
+# All tests, Qwen4 35B A3B on Strata
+bash run.sh qwen4-strata
+
 # Single test for a model
 bash run.sh muse 03_code_generation
 bash run.sh sglang 01_simple_chat
 bash run.sh nemotron 02_long_context
+bash run.sh qwen4-strata 01_simple_chat
 
 # Backward-compatible: test name only, default model
 bash run.sh 01_simple_chat
@@ -153,7 +159,7 @@ simple_chat    3    15    51    241    1820    28.02
 
 ## Notes
 
-- Concurrency differs by target: qwen, muse and gemma4 run with `MAX_NUM_SEQS=1` (one concurrent request), nemotron with `MAX_NUM_SEQS=8`, and the sglang target with `MAX_RUNNING_REQUESTS=2`. The suite issues requests sequentially; TPS across targets is comparable only within the same concurrency regime.
+- Concurrency differs by target: qwen, muse and gemma4 run with `MAX_NUM_SEQS=1` (one concurrent request), nemotron with `MAX_NUM_SEQS=8`, the sglang target with `MAX_RUNNING_REQUESTS=2`, and the qwen4-strata target with `PARALLEL=1` (same one-at-a-time regime as `MAX_NUM_SEQS=1`). The suite issues requests sequentially; TPS across targets is comparable only within the same concurrency regime.
 - Run both deployments (qwen vs muse) on the **same hardware, same load** for a fair comparison.
 - GPU temperature affects performance. Let the system stabilize between runs.
 - The warmup script is not optional -- Triton kernel compilation on first use adds significant latency.
@@ -181,6 +187,31 @@ ways that the suite handles automatically in `lib.sh` (`run_chat_stream`):
   `/root/.sglang-key/.api_key` (compose service `sglang`), vs
   `/root/.vllm-key/.api_key` (service `vllm`). `recover_api_key` picks the
   path per engine; the `.env` fallback (`VLLM_API_KEY`) is shared by both.
+  The Strata stack follows the same `/root/.strata-key/.api_key` convention
+  (service `strata`).
+
+### Strata Specifics (selector `qwen4-strata`)
+
+The Strata deployment is OpenAI-compatible but has its own quirks that
+`lib.sh` handles automatically:
+
+- **Response shape**: non-streaming responses carry no `metrics` block, so
+  the suite runs the default wall-clock path (same as the vLLM fallback).
+  Token counts still come from `usage`; TTFT is wall-clock, which slightly
+  overestimates the engine's own time-to-first-token (the engine reports
+  `timings.prompt_ms` and a `first_engine_token_s` per request via `/metrics`).
+- **Version route**: Strata has no `/version` endpoint. `fetch_server_version`
+  falls back to the JSON `/metrics` endpoint (`engine.version`) on the direct
+  port, using the recovered API key.
+- **API key location and variable name**: the key lives at
+  `/root/.strata-key/.api_key` (compose service `strata`, same
+  `/root/.<engine>-key/.api_key` convention as the vLLM/SGLang stacks),
+  and the stack's `.env` uses `API_KEY` rather than `VLLM_API_KEY` -- so
+  the `.env` fallback works when the variable is already exported in the
+  environment.
+- **Single-stream serving**: the stack runs with `PARALLEL=1` (expert-arena
+  LOOP design), so keep benchmark concurrency at one request, like the
+  `MAX_NUM_SEQS=1` targets.
 
 ### JSON Parsing (No jq)
 

@@ -60,12 +60,12 @@ The shared benchmark suite lives in [`benchmark/`](benchmark/) and is model-agno
 
 ```bash
 cd benchmark
-bash warmup.sh [qwen|muse|sglang|nemotron|gemma4]  # Triton kernel pre-compilation (required first)
-bash run.sh [qwen|muse|sglang|nemotron|gemma4] [test]  # benchmark suite (8 tests x 3 iterations)
+bash warmup.sh [qwen|muse|sglang|nemotron|gemma4|qwen4-strata]  # Triton kernel pre-compilation (required first)
+bash run.sh [qwen|muse|sglang|nemotron|gemma4|qwen4-strata] [test]  # benchmark suite (8 tests x 3 iterations)
 bash compare.sh <results_a> <results_b>
 ```
 
-> The suite is model-agnostic by design: all five targets (`qwen`, `muse`, `sglang`, `nemotron`, `gemma4`) are wired in.
+> The suite is model-agnostic by design: all six targets (`qwen`, `muse`, `sglang`, `nemotron`, `gemma4`, `qwen4-strata`) are wired in.
 
 Results land in `benchmark/results/<model_label>/` (gitignored). See the [Benchmark Suite README](benchmark/README.md) for full documentation.
 

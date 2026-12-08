@@ -1,219 +1,177 @@
-# Strata — Qwen4-35B-A3B (GGUF) su Docker
+# Strata — Qwen4-35B-A3B (GGUF) on Docker
 
-Stack Docker per servire **Qwen4-35B-A3B** tramite **Strata LLM** su una
-singola **RTX 5090**, replicando la struttura classica dei nostri altri
-progetti: un `docker-compose.yml` base, un'overlay `docker-compose.proxy.yml`
-(nginx + HTTPS + Let's Encrypt) e la configurazione tutta in variabili
-environment (`.env`), lette dall'**entrypoint dell'immagine sottile**
-(`Dockerfile` + `entrypoint.sh`) costruita sopra l'immagine ufficiale Strata:
-il wrapper sincronizza solo la API key nel volume dedicato, poi delega
-all'entrypoint ufficiale che mappa le variabili sui flag di `strata launch`.
+Docker stack that serves **Qwen4-35B-A3B** via **Strata LLM** on a single
+**RTX 5090**: a base `docker-compose.yml`, an optional
+`docker-compose.proxy.yml` overlay (nginx + HTTPS + Let's Encrypt), and all
+configuration in environment variables (`.env`), mapped onto `strata launch`
+flags by the image's entrypoint.
 
-## Il modello
+## The model
 
-- **Qwen4-35B-A3B** è un MoE con **35B parametri totali / 3B attivi** per
-  token. Serve il file GGUF **Unsloth `UD-Q4_K_XL`** (~36 GB).
-- **Perché sta in una 5090 (32 GB):** in VRAM ci stanno solo il tronco attivo
-  (~3B) e un KV cache piccolo (int8), mentre l'arena degli esperti vive nella
-  RAM di sistema dietro il *"looped transformer"* di Strata (`LOOP=on`).
-- **DRAFTING=`auto`** abilita il draft layer **MTP** su questo modello
-  (decoding speculativo). È la controparte Strata della strategia MTP che usava
-  l'old SGLang stack.
-- **Nota quantizzazione:** la cartella si chiama `...nvfp4` per continuità
-  con l'old SGLang stack, ma Strata consuma **GGUF**, non NVFP4. I pesi
-  `RadixArk/Qwen4-35B-A3B-NVFP4` (NVFP4) dell'old progetto **non sono riutiliz-
-  zabili** da Strata, quindi usiamo il GGUF pubblico Unsloth (download fresco
-  nel volume `strata-data`).
+- **Qwen4-35B-A3B** is a Mixture-of-Experts with **35B total / 3B active**
+  parameters per token. This stack serves the **Unsloth `UD-Q4_K_XL`** GGUF
+  (~36 GB), downloaded automatically on first boot.
+- **Why it fits one 5090 (32 GB):** only the active trunk (~3B) and a small
+  int8 KV cache live in VRAM, while the expert arena stays in system RAM
+  behind Strata's *looped transformer* (`LOOP=on`). Expect high host-RAM
+  usage by design.
+- **Speculative decoding** is on via `DRAFTING=auto`, which enables the MTP
+  draft layer for this model.
+- **Vision** is on via `VISION=on`: the model accepts image inputs (a
+  ~0.9 GB picture-reader file is downloaded with the model on first boot).
 
-## Struttura
+## Requirements
 
-```
-strata-qwen4-35b-a3b-nvfp4/
-├── docker-compose.yml          # servizio Strata (base)
-├── docker-compose.proxy.yml    # overlay: nginx + docker-gen + acme-companion
-├── Dockerfile                  # build sottile sull'immagine ufficiale (pinned)
-├── entrypoint.sh               # wrapper: sincronizza la API key, poi entrypoint ufficiale
-├── .dockerignore               # tiene .env fuori dal build context
-├── .env                        # valori live (NON commit) — i secret sono qui
-├── .env.example                # template documentato
-├── nginx/
-│   └── default.conf            # conf nginx (upstream strata:8080, TLS, h2, limiti)
-└── docker-gen/
-    └── template.tmpl           # template no-op (upstream fisso in default.conf)
-```
-
-I volumi Docker creati:
-
-| Volume | Contenuto |
-|--------|-----------|
-| `strata-qwen4-35b-a3b-nvfp4_strata-data` → `/data` | modello GGUF (~36 GB), stato Strata, cache di tune |
-| `strata-qwen4-35b-a3b-nvfp4_strata-keys` → `/keys` | file API key (`api-key`) — convenzione come il vecchio `sglang-keys` |
-| `nginx-certs` | certificati Let's Encrypt (creato solo con l'overlay proxy) |
-| `nginx-html` | webroot (challenge ACME) |
-| `acme-data` → `/etc/acme.sh` | stato di acme.sh |
-
-L'immagine è una **build sottile** sull'ufficiale
-`ghcr.io/niko1221/strata:0.2.28-cuda13` (pinned come `ARG BASE_IMAGE` nel
-`Dockerfile`). La base è un artefatto di release autosufficiente — Terminal
-con Python 3.12 bundled e wheel hash-locked, 5 librerie OS + `tini`, e il
-pacchetto engine verificato: non esiste un livello di pacchetti da
-"aggiornare", gli update arrivano come **nuovi tag** dell'immagine. La build
-aggiunge solo `entrypoint.sh`, un wrapper che sincronizza la API key nel
-volume `strata-keys` e poi esegue l'entrypoint ufficiale, che mappa le
-variabili environment (`FAMILY`, `MODEL`, `LOOP`, ...) sui flag di
-`strata launch` (variabile vuota = flag omesso = default interno di Strata).
-Tutto il resto (tini, healthcheck, `/data`, `PORT=8080`) viene ereditato
-dalla base.
-
-## Prerequisiti
-
-1. Docker + Compose + plugin **NVIDIA** sul host.
-2. Una macchina raggiungibile da Internet con un nome pubblico (per HTTPS,
-   es. DuckDNS) già puntato al suo IP.
-3. `PORT_HOST` (default `1240`) libero sul host (solo se usi il fallback
-   senza proxy; con HTTPS si usa 443).
+1. Docker + Compose + the **NVIDIA Container Toolkit** on the host.
+2. ~40 GB of disk for the model and ~36 GB of free host RAM headroom
+   (expert arena + KV).
+3. `PORT_HOST` (default `1240`) free on the host.
+4. Only for HTTPS: an Internet-reachable machine with a public DNS name
+   (e.g. DuckDNS) pointing at its IP.
 
 ## Setup
 
-1. **Configura l'ambiente**
+1. **Configure the environment**
 
    ```bash
    cd strata-qwen4-35b-a3b-nvfp4
    cp .env.example .env
    ```
 
-   poi edita `.env`: imposta `API_KEY` (stringa lunga), e per HTTPS
-   `LETSENCRYPT_DOMAIN` / `LETSENCRYPT_EMAIL`. Il modello e i parametri
-   (famiglia, quant, loop, drafting, KV) stanno già in `.env`; una
-   variabile assente significa "default di Strata" (vedi tabella sotto).
+   Then edit `.env`: set `API_KEY` (a long random string, e.g.
+   `openssl rand -hex 24`), and for HTTPS
+   `LETSENCRYPT_DOMAIN` / `LETSENCRYPT_EMAIL`. All model and behaviour
+   parameters have working defaults; see [Parameters](#parameters).
 
-2. **Avvio senza HTTPS (fallback locale)**
+2. **Start**
+
+   Without HTTPS (local API only):
 
    ```bash
    docker compose up -d --build
    docker compose logs -f strata
    ```
 
-   (`--build` costruisce l'immagine sottile sopra la base ufficiale: serve al
-   primo avvio e ogni volta che cambi la base nel `Dockerfile`.)
-
-   **Il primo avvio scarica il modello (~36 GB) e fa un tune una-tantum**,
-   quindi richiede tempo: minuti con una linea veloce, ~40+ minuti altrimenti.
-   Il container resta `starting` (non `unhealthy`) per tutta la finestra, grazie
-   a `start_period: 7200s` nel healthcheck.
-
-3. **Avvio con HTTPS (la struttura completa)**
+   With HTTPS (the full layout):
 
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --build
    ```
 
-   Serve `https://<LETSENCRYPT_DOMAIN>/v1/*` (OpenAI-compatible), gestendo il
-   challenge ACME su :80. Il certificato viene riletto al volo dal watch-loop
-   nell'entrypoint di nginx.
+   `--build` builds the thin image on top of the official Strata base; it
+   is needed on the first start and whenever you change the base image tag.
 
-   > Nota: con l'overlay il fallback locale resta attivo — la `1240` continua
-   > a ascoltare (compose *merge* le liste `ports`, il `ports: []` dell'overlay
-   > non la rimuove). L'ingresso pubblico è sempre la nginx su 443, stesso
-   > comportamento degli stack classici.
+   **The first start downloads the model (~36 GB) and runs a one-time
+   per-card tune**, so it takes a while: minutes on a fast link, ~40+
+   minutes otherwise. The container stays `starting` (not `unhealthy`) for
+   the whole window — `start_period: 7200s` in the healthcheck covers it.
+   A restart with the model already downloaded returns to healthy within a
+   few minutes.
 
-## Verifica
+## Using the API
+
+The API is OpenAI-compatible. Without the proxy it is served on
+`http://localhost:1240/v1/*`; with the proxy on `https://<domain>/v1/*`.
+All requests need the `API_KEY` from your `.env`.
 
 ```bash
-# API (OpenAI-compatible), con la API key di .env
-curl -s http://localhost:1240/v1/models -H "Authorization: Bearer $(grep '^API_KEY=' .env | cut -d= -f2)"
+# list models
+curl -s http://localhost:1240/v1/models \
+  -H "Authorization: Bearer $(grep '^API_KEY=' .env | cut -d= -f2)"
 
-# oppure, con HTTPS
-curl -s https://<LETSENCRYPT_DOMAIN>/v1/models -H "Authorization: Bearer $(grep '^API_KEY=' .env | cut -d= -f2)"
-
-# test di chat
+# chat
 curl -s http://localhost:1240/v1/chat/completions \
   -H "Authorization: Bearer $(grep '^API_KEY=' .env | cut -d= -f2)" \
   -H "Content-Type: application/json" \
-  -d '{"model":"qwen4-35b-a3b","messages":[{"role":"user","content":"Ciao"}]}'
+  -d '{"model":"qwen4-35b-a3b","messages":[{"role":"user","content":"Hello"}]}'
 ```
 
-L'healthcheck ufficiale dell'immagine base fa `GET /v1/models` con la API key
-e considera il container *healthy* solo quando il server risponde con un
-modello caricato.
+The container is *healthy* only once the server answers `/v1/models` with
+the model loaded; use `docker compose ps` to follow the first-boot
+progress.
 
-## Parametri
+## Parameters
 
-Tutti i parametri sono variabili environment lette dall'entrypoint nativo
-dell'immagine Strata; una variabile **non definita in `.env`** non viene
-passata al container e Strata applica il proprio default interno. Le principali:
+Every parameter is an environment variable in `.env`. A variable left
+**unset or empty** is not passed to the container and Strata applies its
+own default. The main ones:
 
-| Variabile | Default | Significato |
-|-----------|---------|-------------|
-| `FAMILY`  | `qwen4-35b-a3b` | famiglia del modello |
-| `MODEL`   | `UD-Q4_K_XL`    | quantizzazione GGUF (Unsloth) |
-| `ALLOW_DOWNLOAD` | `1` | scarica il GGUF in `/data` al primo avvio |
-| `LOOP`    | `on`            | looped transformer (esperti in RAM host) |
-| `DRAFTING`| `auto`          | draft layer MTP su questo modello |
-| `KV`      | `int8`          | dtype del KV cache (low VRAM) |
-| `VISION`  | `on`            | il modello legge immagini (il file picture-reader, ~0.9 GB, viene scaricato col modello al primo avvio); `off` = solo testo; anche `gpu` / `cpu` |
-| `TUNE`    | `quick`         | tune una-tantum per scheda |
-| `CONTEXT` | *(vuoto)*       | finestra di contesto in token, es. `32768` |
-| `PARALLEL`| `1`             | stream concorrenti; **fissa a 1** finché `LOOP=on` (vedi note operative: l'auto-fit di Strata 0.2.28 salva `parallel=4` per questa build GGUF e l'engine 0.1.76 rifiuta `--batch > 0` con il loop-adapter) |
-| `MODEL_PATH` | *(vuoto)*    | usa file già presenti invece di scaricare |
-| `GPU`     | *(vuoto)*       | quale GPU (ne abbiamo una) |
-| `API_KEY` | *(vuoto)*       | chiave fissa (16+ char); il wrapper la specchia in `/keys/api-key`; vuota = viene riusata quella sul volume, altrimenti Strata ne genera una (salvata nello stesso file alla stop pulita) |
-| `HF_TOKEN`| *(vuoto)*       | token HuggingFace: letto automaticamente dal downloader di Strata, inviato solo agli host HF (i nostri repo sono pubblici, resta ininfluente) |
-| `PORT_HOST`| `1240`         | porta host (fallback senza proxy) |
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `FAMILY`  | `qwen4-35b-a3b` | model family |
+| `MODEL`   | `UD-Q4_K_XL`    | GGUF quantization (Unsloth) |
+| `ALLOW_DOWNLOAD` | `1` | download the GGUF into `/data` on first boot |
+| `LOOP`    | `on`            | looped transformer (experts in host RAM) |
+| `DRAFTING`| `auto`          | MTP draft layer (speculative decoding) |
+| `KV`      | `int8`          | KV cache dtype (low VRAM) |
+| `VISION`  | `on`            | image inputs (`off` = text-only; also `gpu` / `cpu`) |
+| `TUNE`    | `quick`         | one-time per-card tune |
+| `DRAFT_VOCAB` | *(empty)*    | draft vocab size override for MTP drafting |
+| `CONTEXT` | *(empty)*       | context window in tokens, e.g. `32768` |
+| `PARALLEL`| `1`             | concurrent streams — **keep at 1** while `LOOP=on` (see notes below) |
+| `MODEL_PATH` | *(empty)*    | use pre-fetched model files instead of downloading |
+| `GPU`     | *(empty)*       | which GPU to use |
+| `API_KEY` | *(empty)*       | fixed API key (16+ chars); empty = reuse the key on the `strata-keys` volume, or let Strata generate one on first boot |
+| `HF_TOKEN`| *(empty)*       | HuggingFace token for the downloader (only needed for gated repos) |
+| `PORT_HOST`| `1240`         | host port of the API |
+| `LETSENCRYPT_DOMAIN` / `LETSENCRYPT_EMAIL` | *(empty)* | required only for the HTTPS proxy overlay |
 
-Per aggiornare a una release più recente di Strata, cambia il tag in
-`ARG BASE_IMAGE` nel `Dockerfile` e rifai `docker compose up -d --build`
-(ritira la base nuova e ricostruisce lo strato sottile). Se il nuovo engine
-invalida il tuning, avvia una volta con `RETUNE=1`.
+## Data & state
 
-## Note operative
+Two dedicated Docker volumes hold everything persistent:
 
-- **API key:** il wrapper `entrypoint.sh`, prima di delegare all'entrypoint
-  ufficiale: `API_KEY` fissata in `.env` → la specchia in `/keys/api-key`
-  (umask 077); vuota e chiave già sul volume → la riutilizza (diventa LA
-  chiave); vuota e volume vuoto → lascia fare a Strata, che ne genera una e
-  l'entrypoint ufficiale la scarica in `STRATA_KEY_FILE` (fissato a
-  `/keys/api-key`) alla stop pulita, così il boot successivo la riprende. In
-  tutti i casi la chiave vive sul volume dedicato `strata-keys`
-  (stabile tra i restart, indipendente dal modello — come il vecchio
-  `sglang-keys`).
-- **Dati di tuning:** il tuning per-card vive nel **preset**, dentro il
-  volume `strata-data` (sotto `/data/state`, insieme a preset e key nei
-  default ufficiali di Strata). Nessun volume dedicato: lo stack SGLang non
-  aveva un equivalente (nessun tuning) e il layout di Strata mette tutto
-  sotto `/data`. `RETUNE=1` forza il ri-tuning (utile dopo un cambio di
-  engine).
-- **`PARALLEL=1` (vincolo engine):** con `LOOP=on`, Strata 0.2.28 calcola
-  l'auto-fit di `parallel` con la tabella generica VRAM (4 sulla RTX 5090)
-  anche per questa build GGUF — la regola "a misura di loop" del modello si
-  applica solo alle build `.strata` — e salva quel valore nel profilo
-  `launch-docker` (`/data/config/strata/profiles/` nel volume `strata-data`).
-  Il serve poi lo converte in `--batch 4`, che l'engine 0.1.76 rifiuta con
-  il loop-adapter (`--loop-adapter does not support --batch > 0 yet`, exit 1,
-  crash-loop all'avvio). Il fix è `PARALLEL=1` in `.env`: il launch lo passa
-  esplicitamente e riscrive il profilo (gli override vengono sostituiti come
-  insieme a ogni avvio), così il serve non emette più `--batch`. È l'unico
-  valore funzionante con `LOOP=on` su questo engine; quando una release
-  futura di engine/Strata supporterà batch>0 col loop-adapter, si potrà
-  alzare (es. `PARALLEL=2`) e verificare.
-- **Healthcheck:** `start_period: 7200s` copre il primo avvio (download +
-  tune). Un restart con modello già scaricato torna healthy in pochi minuti.
-- **Stop pulito:** `stop_grace_period: 2m` + `tini` → `SIGTERM` →
-  `strata launch --stop` (drain del MoE prima di uscire).
-- **Porte:** `1240` (host) → `8080` (container, porta interna di Strata). Con
-  l'overlay proxy la `1240` continua ad ascoltare (compose merge le liste
-  `ports`); l'ingresso pubblico resta comunque la nginx su 443.
+| Volume | Contents |
+|--------|----------|
+| `strata-qwen4-35b-a3b-nvfp4_strata-data` → `/data` | GGUF model (~36 GB), Strata state, per-card tuning |
+| `strata-qwen4-35b-a3b-nvfp4_strata-keys` → `/keys` | API key file (`/root/.strata-key/.api_key`) |
 
-## Rimozione dell'old SGLang stack
+The proxy overlay additionally creates `nginx-certs`, `nginx-html` and
+`acme-data` for TLS.
 
-Una volta che questo stack Strata funziona, si può eliminare la cartella
-`sglang-qwen4-35b-a3b-nvfp4/` (operazione che fai tu, insieme al git). I
-volumi SGLang associati (`..._hf-cache-gittensor` con i pesi NVFP4 e
-`..._sglang-keys`) resteranno orfani: si rimuovono solo se non servono più
-`docker volume rm <nome>` — non è fatto automaticamente.
+### API key lifecycle
 
-## Vincoli (da rispettare)
+The thin image's `entrypoint.sh` wrapper handles the key before handing
+over to the official entrypoint:
 
-- **Non committare né pushare su git** — lo fai tu.
-- **Non avviare né spegnere i container** — lo fai tu; spegnerli spegnerebbe
-  anche l'ambiente di questa sessione.
+- `API_KEY` set in `.env` → mirrored to `/root/.strata-key/.api_key`
+  (umask 077) and used as THE key clients send.
+- `API_KEY` empty, key already on the volume → reused.
+- `API_KEY` empty, volume empty → Strata generates one on first boot and
+  it is saved to the same file on a clean stop, so it survives restarts.
+
+To rotate the key, set a new `API_KEY` in `.env` and restart the stack.
+
+### Tuning
+
+The per-card tuning produced on first boot lives in a preset inside the
+`strata-data` volume (`/data/state`) and is reused on subsequent boots.
+
+## Notes & known constraints
+
+- **`PARALLEL=1` is required while `LOOP=on`.** Strata 0.2.28's VRAM-based
+  auto-fit stores `parallel=4` for this GGUF build, and engine 0.1.76
+  rejects `--batch > 0` when the loop-adapter is active (crash-loop at
+  startup). The `.env` default passes `PARALLEL=1` explicitly, which
+  overrides the auto-fit. If a future Strata/engine release supports
+  batch>0 with the loop-adapter, it can be raised and verified.
+- **Ports:** `1240` (host) → `8080` (container). With the proxy overlay
+  nginx also listens on 443 and proxies to the same container, so the
+  local `1240` entry keeps working alongside the public HTTPS one.
+- **Clean stop:** `stop_grace_period: 2m` lets the MoE drain its KV before
+  the container exits (`SIGTERM` → `strata launch --stop`).
+- **Concurrency caveat:** with `PARALLEL=1` the server handles one request
+  at a time; queue clients accordingly (the benchmark suite runs the same
+  regime).
+
+## Updating
+
+To move to a newer Strata release, change the tag in `ARG BASE_IMAGE` in
+the `Dockerfile` (the Qwen4 engine requires Strata >= 0.2.26), then:
+
+```bash
+docker compose up -d --build
+```
+
+If the new engine invalidates the tuning, delete the tune preset in the
+`strata-data` volume (or drop and recreate the volume — it also holds the
+downloaded GGUF) so the stack re-tunes on the next boot.

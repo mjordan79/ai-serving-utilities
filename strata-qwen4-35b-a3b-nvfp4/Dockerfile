@@ -1,6 +1,7 @@
 # Thin build on the official, verified Strata release image. It adds one
 # thing only: entrypoint.sh, a wrapper that syncs the API key into the
-# strata-keys volume before handing over to the official entrypoint.
+# strata-keys volume (at /root/.strata-key/.api_key) before handing over to
+# the official entrypoint.
 #
 # The base is self-contained (bundled Terminal/Python with hash-locked
 # wheels, a handful of OS libs, the verified engine package) — there is no

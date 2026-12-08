@@ -17,8 +17,9 @@ name: strata-qwen4-35b-a3b-nvfp4
 #  flags (an unset var = Strata's own default).
 #
 #  Volumes: strata-data:/data (model + state + tune cache) and
-#  strata-keys:/keys (the API key file — it survives independently of the
-#  model data, same convention as the classic sglang-keys volume).
+#  strata-keys:/keys (the API key file at /root/.strata-key/.api_key — it
+#  survives independently of the model data, same convention as the classic
+#  sglang-keys volume).
 #
 #  First boot downloads the model (~36 GB) and runs a one-time tune, so it
 #  takes a while (minutes on a fast link, ~40+ min otherwise). The health-
@@ -65,10 +66,10 @@ services:
       GPU: ${GPU:-}
       MODEL_PATH: ${MODEL_PATH:-}
       # Credentials. API_KEY fixed in .env = deterministic key for clients.
-      # The entrypoint wrapper mirrors it to /keys/api-key (strata-keys
-      # volume); if it were empty the wrapper reuses the volume's key, or
-      # lets Strata generate one (dumped to the same file on a clean stop)
-      # — same convention as the classic sglang-keys volume.
+      # The entrypoint wrapper mirrors it to /root/.strata-key/.api_key
+      # (strata-keys volume); if it were empty the wrapper reuses the
+      # volume's key, or lets Strata generate one (dumped to the same file
+      # on a clean stop) — same convention as the classic sglang-keys volume.
       API_KEY: ${API_KEY:-}
       HF_TOKEN: ${HF_TOKEN:-}
       # Local timezone for logs.
