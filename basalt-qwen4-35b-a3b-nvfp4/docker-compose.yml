@@ -1,0 +1,143 @@
+# Pinned project name: decouples compose state (volumes, networks) from the
+# folder name.
+name: basalt-qwen4-35b-a3b-nvfp4
+
+# ============================================================
+#  Basalt — Qwen4-35B-A3B (NVFP4) — base service, single RTX 5090
+#
+#  Model: Qwen4-35B-A3B (35B-total / 3B-active MoE), NVFP4 pack
+#  (~32 GiB). Fits one 32 GB card: the ~3B active trunk + a small KV
+#  live in VRAM, the expert arena stays in host RAM behind Basalt's
+#  expert cache. DFlash 2 drafting is on by default.
+#
+#  Build: Dockerfile builds the engine from the pinned release archive
+#  (ARG BASALT_VERSION; bump the tag there to track a release). The
+#  entrypoint wrapper maps the environment variables below to `basalt
+#  serve` flags and renders the config JSON (an unset var = Basalt's own
+#  default).
+#
+#  Volumes: basalt-data:/data (model + state + tune cache) and
+#  basalt-keys:/root/.basalt-key (the API key file at
+#  /root/.basalt-key/.api_key — it survives independently of the model
+#  data, same /root/.<engine>-key/.api_key convention as the vLLM/
+#  SGLang/Strata stacks).
+#
+#  First boot downloads the model (~32 GiB) and runs a one-time tune, so
+#  it takes a while (minutes on a fast link, ~40+ min otherwise). The
+#  healthcheck below keeps the container "starting" (not "unhealthy")
+#  through that window.
+#
+#  Usage:
+#    docker compose up -d --build                  # serve (no HTTPS)
+#    docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --build  # serve behind nginx/HTTPS
+#    docker compose logs -f basalt                 # watch first boot
+#
+#  Config lives in .env (never committed); see .env.example.
+# ============================================================
+
+services:
+  basalt:
+    # Thin build over the official image: the Dockerfile pins the base tag
+    # (ARG BASALT_VERSION; the Qwen4 engine requires >= 0.2.26). To track a new
+    # release bump it there, then:  docker compose up -d --build
+    image: basalt-qwen4-server
+    build: .
+    container_name: basalt-qwen4-server
+    restart: unless-stopped
+    shm_size: "2gb"            # IPC scratch; shared with the host
+    ipc: host                  #   (SGLang-style; avoids /dev/shm sizing issues)
+
+    # Pass-through from .env. A var is only set when .env defines it; an
+    # unset var stays empty, and the entrypoint wrapper omits the matching
+    # flag — Basalt then applies its own built-in default.
+    environment:
+      # Model identity & behaviour
+      ALLOW_DOWNLOAD: ${ALLOW_DOWNLOAD:-}
+      MODEL_PATH: ${MODEL_PATH:-}
+      CONTEXT: ${CONTEXT:-}
+      KV: ${KV:-}
+      VISION: ${VISION:-}
+      PLE_IO: ${PLE_IO:-}
+      PARALLEL: ${PARALLEL:-}
+      DRAFTER: ${DRAFTER:-}
+      DRAFT_SPEC: ${DRAFT_SPEC:-}
+      GPU: ${GPU:-}
+      # Credentials. API_KEY fixed in .env = deterministic key for clients.
+      # The entrypoint wrapper mirrors it to /root/.basalt-key/.api_key
+      # (basalt-keys volume); if it were empty the wrapper reuses the
+      # volume's key, or
+      # generates a fresh one on first start — Basalt itself never generates
+      # a key (it exits(2) when the key file is empty/missing).
+      API_KEY: ${API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+      # Local timezone for logs.
+      TZ: Europe/Rome
+
+    # 1240 (host) -> 8080 (container, Basalt's internal port) for the API.
+    # 1241 (host, 127.0.0.1 only) -> 8080 (container) for the Basalt web UI.
+    # The proxy overlay does NOT drop these (compose merges ports lists; the
+    # overlay's empty `ports: []` adds nothing) — they stay open as the local
+    # entries, while the public one is nginx on :443 (same behaviour as the
+    # classic stacks). The UI binding is loopback-only: never accessible from
+    # the Internet.
+    ports:
+      - "${PORT_HOST:-1240}:8080"
+      - "127.0.0.1:${UI_PORT:-1241}:8080"
+
+    # Model + state + tune cache. Fresh download on first boot; reused on
+    # every restart. The API key lives on its own volume (basalt-keys,
+    # mounted at /root/.basalt-key — the same /root/.<engine>-key convention
+    # as the vLLM/SGLang/Strata stacks).
+    volumes:
+      - basalt-data:/data
+      - basalt-keys:/root/.basalt-key
+
+    # One GPU (the RTX 5090).
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+    # GPU-allocator (CUDA pinned memory) headroom.
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+
+    # Clean drain: SIGTERM → Basalt's own handler (the Ctrl+C path: QUIT to
+    # the engine, so a container stop does not orphan it). Give it time for
+    # the MoE to flush its KV before the container exits.
+    stop_grace_period: 2m
+
+    # Healthcheck: GET /health with the API key, healthy only once the model
+    # reports "loaded": true. Basalt v0.7.2 answers /health with HTTP 200
+    # *while the model is still loading* ("loaded": false), so a plain
+    # curl -f would pass during the whole load; the grep makes the check
+    # honest. First boot downloads ~30+ GB + a one-time tune, so
+    # start_period is long; "starting" is not "unhealthy".
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health | grep -q '\"loaded\": true'"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 7200s      # 2h — matches the download-on-boot window
+
+    networks:
+      basalt-net: null
+
+volumes:
+  # Explicit names = deterministic volumes (the project name is pinned
+  # above), so state survives even if the folder or compose file moves.
+  basalt-data:
+    name: basalt-qwen4-35b-a3b-nvfp4_basalt-data
+  basalt-keys:
+    name: basalt-qwen4-35b-a3b-nvfp4_basalt-keys
+
+networks:
+  basalt-net:
+    driver: bridge
+    # attachable: the proxy services join this network from the overlay file.
+    attachable: true
