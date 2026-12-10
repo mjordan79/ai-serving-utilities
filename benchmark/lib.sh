@@ -19,14 +19,15 @@ MODEL_SGLANG_DIR="sglang-qwen3.8-27b-nvfp4"
 MODEL_NEMOTRON_DIR="vllm-nemotron-3.5-30b-a3b-nvfp4"
 MODEL_GEMMA4_DIR="vllm-gemma-4-26b-a4b-nvfp4"
 MODEL_STRATA_DIR="strata-qwen4-35b-a3b-nvfp4"
+MODEL_BASELT_DIR="basalt-qwen4-35b-a3b-nvfp4"
 
 # Resolve the target model deployment.
-#   $1 = model selector (qwen|muse|sglang|nemotron|gemma4|qwen4-strata), default qwen.
+#   $1 = model selector (qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt), default qwen.
 # Exports:
 #   PROJECT_DIR    — absolute path to the model deployment directory
 #   DIRECT_PORT    — host port published by the model's docker-compose.yml
 #   CONTAINER_NAME — container_name from the model's docker-compose.yml
-#   MODEL_ENGINE   — inference engine of the deployment (vllm|sglang|strata)
+#   MODEL_ENGINE   — inference engine of the deployment (vllm|sglang|strata|basalt)
 #   SERVED_MODEL_NAME — name exposed by the deployment via /v1/models. The
 #                       default mirrors the entrypoint default; a value
 #                       already present in the environment or in the project
@@ -41,7 +42,8 @@ resolve_model_target() {
         nemotron) model_dir="$MODEL_NEMOTRON_DIR"; engine="vllm"; served="vllm/nvidia/nemotron3.5-30b-a3b-nvfp4" ;;
         gemma4)   model_dir="$MODEL_GEMMA4_DIR";   engine="vllm"; served="vllm/nvidia/gemma-4-26b-a4b-nvfp4" ;;
         qwen4-strata) model_dir="$MODEL_STRATA_DIR"; engine="strata"; served="qwen4-35b-a3b-ud-q4_k_xl" ;;
-        *) echo "ERROR: Unknown model '${selector}'. Valid models: qwen, muse, sglang, nemotron, gemma4, qwen4-strata." >&2; return 1 ;;
+        qwen4-basalt) model_dir="$MODEL_BASELT_DIR"; engine="basalt"; served="Qwen4-35B-A3B" ;;
+        *) echo "ERROR: Unknown model '${selector}'. Valid models: qwen, muse, sglang, nemotron, gemma4, qwen4-strata, qwen4-basalt." >&2; return 1 ;;
     esac
     local suite_dir
     suite_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,8 +52,8 @@ resolve_model_target() {
     local compose="${PROJECT_DIR}/docker-compose.yml"
     [[ -f "$compose" ]] || { echo "ERROR: Compose file not found: ${compose}" >&2; return 1; }
     # First published port mapping "<host>:<container>" (vLLM listens on 8000,
-    # SGLang on 30000, Strata on 8080). Each compose file publishes exactly one
-    # mapping, in one of two shapes: quoted literals ("1235:8000") or a
+    # SGLang on 30000, Strata and Basalt on 8080). Each compose file publishes
+    # exactly one mapping, in one of two shapes: quoted literals ("1235:8000") or a
     # variable with default ("${PORT_HOST:-1240}:8080"). Extract the host port
     # with sed in three steps: drop a ":-default" suffix, unwrap the ${VAR...}
     # shell, then keep the part before ':'.
@@ -111,20 +113,22 @@ resolve_base_url() {
     export BASE_URL
 }
 
-# Recover the inference-engine API key (vLLM, SGLang or Strata). Resolution order:
+# Recover the inference-engine API key (vLLM, SGLang, Strata or Basalt). Resolution order:
 #   1. Live from the running container (docker exec → docker compose exec).
 #   2. API_KEY / VLLM_API_KEY from the project .env (fixed-key convention;
-#      vLLM and SGLang deployments read VLLM_API_KEY, the Strata stack reads
-#      API_KEY — both deployments use a fixed key from .env).
+#      vLLM and SGLang deployments read VLLM_API_KEY, the Strata and Basalt
+#      stacks read API_KEY — both deployments use a fixed key from .env).
 #   3. No-auth probe: if the server answers /v1/models without credentials,
 #      authentication is disabled and an empty key is a valid state.
 #   4. Interactive prompt as last resort.
 # The key file path and the compose service name are engine-specific:
-#   vllm   → /root/.vllm-key/.api_key,  service "vllm"
-#   sglang → /root/.sglang-key/.api_key, service "sglang"
-#   strata → /root/.strata-key/.api_key, service "strata"
-# (all three follow the same /root/.<engine>-key/.api_key convention; the
-# strata stack's entrypoint wrapper mirrors the key to that path)
+#   vllm    → /root/.vllm-key/.api_key,   service "vllm"
+#   sglang  → /root/.sglang-key/.api_key, service "sglang"
+#   strata  → /root/.strata-key/.api_key, service "strata"
+#   basalt  → /root/.basalt-key/.api_key, service "basalt"
+# (all four follow the same /root/.<engine>-key/.api_key convention; the
+# strata stack's entrypoint wrapper mirrors the key to that path, and the
+# basalt stack's entrypoint wrapper writes the key file directly)
 # NOTE: docker output is captured via a temp file, not command substitution —
 # under WSL interop (docker.exe), substitution/pipe capture can come back empty
 # while file redirect works reliably.
@@ -139,6 +143,7 @@ recover_api_key() {
     case "${MODEL_ENGINE:-vllm}" in
         sglang) key_file="/root/.sglang-key/.api_key"; compose_service="sglang" ;;
         strata) key_file="/root/.strata-key/.api_key"; compose_service="strata" ;;
+        basalt) key_file="/root/.basalt-key/.api_key"; compose_service="basalt" ;;
         *)      key_file="/root/.vllm-key/.api_key";   compose_service="vllm" ;;
     esac
     if command -v docker >/dev/null 2>&1; then
@@ -204,9 +209,10 @@ fetch_server_version() {
             | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
         [[ -n "$SERVER_VERSION" ]] && break
     done
-    # Strata has no /version route, but its JSON /metrics endpoint reports
-    # the engine version as engine.version (requires the API key).
-    if [[ -z "$SERVER_VERSION" && "$MODEL_ENGINE" == "strata" ]]; then
+    # Strata and Basalt have no /version route, but their JSON /metrics
+    # endpoint reports the engine version as engine.version (requires the
+    # API key).
+    if [[ -z "$SERVER_VERSION" && ( "$MODEL_ENGINE" == "strata" || "$MODEL_ENGINE" == "basalt" ) ]]; then
         resp=$(curl -sS -k --max-time 5 -H "Authorization: Bearer ${API_KEY}" \
             "http://localhost:${DIRECT_PORT}/metrics" 2>/dev/null || true)
         SERVER_VERSION=$(printf '%s' "$resp" \

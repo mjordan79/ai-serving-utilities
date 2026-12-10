@@ -8,7 +8,7 @@
 #
 # Usage (invoke via bash — the scripts are stored in git without the exec bit):
 #   bash warmup.sh              Warmup default model (qwen)
-#   bash warmup.sh <model>      Warmup a specific model (qwen|muse|sglang|nemotron|gemma4|qwen4-strata)
+#   bash warmup.sh <model>      Warmup a specific model (qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt)
 #
 # Auto-detects config from the selected model's .env and docker-compose.yml.
 
@@ -22,9 +22,9 @@ source "${SCRIPT_DIR}/lib.sh"
 
 MODEL_SELECTOR="${1:-qwen}"
 case "$MODEL_SELECTOR" in
-    qwen|muse|sglang|nemotron|gemma4|qwen4-strata) ;;
+    qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt) ;;
     *)
-        echo "ERROR: Unknown model '${MODEL_SELECTOR}'. Valid models: qwen, muse, sglang, nemotron, gemma4, qwen4-strata."
+        echo "ERROR: Unknown model '${MODEL_SELECTOR}'. Valid models: qwen, muse, sglang, nemotron, gemma4, qwen4-strata, qwen4-basalt."
         exit 1
         ;;
 esac
@@ -79,6 +79,9 @@ post() {
 
 log "═══════════════════════════════════════════════════════════"
 log "  WARMUP — Triton kernel pre-compilation"
+# Note: the label is Triton-specific (the vLLM/SGLang engines); for the
+# Strata and Basalt targets the same phases still warm up the engine's own
+# kernels/preset, the phases themselves are engine-agnostic.
 log "  Deployment: ${MODEL_SELECTOR}"
 log "  Target: ${BASE_URL}"
 log "  Server: ${SERVER_LABEL}"
