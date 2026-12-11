@@ -81,9 +81,24 @@ MODEL_ENTRY="{\"model\": \"${PACK_PATH}\""
 
 MODEL_ENTRY="${MODEL_ENTRY}}"
 
-# Engine-level fields (engine flags shared by every model entry).
+# Engine-level fields (engine flags shared by every model entry). Comma-safe:
+# each field is appended only if its env var is set, and the separator is
+# inserted only when the block is non-empty, so any combination renders
+# valid JSON.
 ENGINE_FIELDS=""
-[ -n "${PLE_IO:-}" ]         && ENGINE_FIELDS="${ENGINE_FIELDS}\"ple-io\": \"${PLE_IO}\""
+add_engine_field() {
+    [ -n "$ENGINE_FIELDS" ] && ENGINE_FIELDS="${ENGINE_FIELDS}, "
+    ENGINE_FIELDS="${ENGINE_FIELDS}$1"
+}
+[ -n "${PLE_IO:-}" ]         && add_engine_field "\"ple-io\": \"${PLE_IO}\""
+if [ -n "${EXPERT_CACHE:-}" ]; then
+    # expert-cache is "auto" or a count (docs: configuration). Numeric env
+    # values render as a JSON number, anything else as a quoted string.
+    case "$EXPERT_CACHE" in
+        ''|*[!0-9]*) add_engine_field "\"expert-cache\": \"${EXPERT_CACHE}\"" ;;
+        *)           add_engine_field "\"expert-cache\": ${EXPERT_CACHE}" ;;
+    esac
+fi
 
 # Server-level fields. host/port live in the config only (not on the CLI).
 SERVER_FIELDS="\"host\": \"0.0.0.0\", \"port\": 8080"

@@ -58,6 +58,7 @@ services:
       KV: ${KV:-}
       VISION: ${VISION:-}
       PLE_IO: ${PLE_IO:-}
+      EXPERT_CACHE: ${EXPERT_CACHE:-}
       PARALLEL: ${PARALLEL:-}
       DRAFTER: ${DRAFTER:-}
       DRAFT_SPEC: ${DRAFT_SPEC:-}
