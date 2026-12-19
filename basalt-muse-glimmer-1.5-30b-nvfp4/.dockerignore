@@ -1,0 +1,5 @@
+.dockerignore
+.env
+.env.example
+docker-compose.proxy.yml
+README.md

@@ -1,0 +1,145 @@
+# Pinned project name: decouples compose state (volumes, networks) from the
+# folder name.
+name: basalt-muse-glimmer-1.5-30b-nvfp4
+
+# ============================================================
+#  Basalt — Muse Glimmer 1.5 30B (NVFP4) — base service, single RTX 5090
+#
+#  Model: Muse Glimmer 1.5 30B (dense, 52 layers), NVFP4 pack
+#  (~18 GiB). Fits one 32 GB card: ~14.6 GiB of weights + an int8 KV
+#  cache + Meta's DFlash 2 drafter (inside the pack, on by default).
+#  Requires Basalt >= 0.10.0 (the release that added the model).
+#
+#  Build: Dockerfile builds the engine from the pinned release archive
+#  (ARG BASALT_VERSION; bump the tag there to track a release). The
+#  entrypoint wrapper maps the environment variables below to `basalt
+#  serve` flags and renders the config JSON (an unset var = Basalt's own
+#  default).
+#
+#  Volumes: basalt-data:/data (model + state + tune cache) and
+#  basalt-keys:/root/.basalt-key (the API key file at
+#  /root/.basalt-key/.api_key — it survives independently of the model
+#  data, same /root/.<engine>-key/.api_key convention as the vLLM/
+#  SGLang/Strata/Basalt-Qwen4 stacks). The volume is DEDICATED to this
+#  stack: the pack coexists with the Qwen4 stack's pack, so switching
+#  between the two never re-downloads anything.
+#
+#  First boot downloads the model (~18 GiB) and runs a one-time tune, so
+#  it takes a while (minutes on a fast link, ~40+ min otherwise). The
+#  healthcheck below keeps the container "starting" (not "unhealthy")
+#  through that window.
+#
+#  Usage:
+#    docker compose up -d --build                  # serve (no HTTPS)
+#    docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --build  # serve behind nginx/HTTPS
+#    docker compose logs -f basalt                 # watch first boot
+#
+#  Config lives in .env (never committed); see .env.example.
+# ============================================================
+
+services:
+  basalt:
+    # Thin build over the Basalt release archive: the Dockerfile pins the
+    # version (ARG BASALT_VERSION; Muse Glimmer 1.5 requires >= 0.10.0).
+    # To track a new release bump it there, then:  docker compose up -d --build
+    image: basalt-muse-server
+    build: .
+    container_name: basalt-muse-server
+    restart: unless-stopped
+    shm_size: "2gb"            # IPC scratch; shared with the host
+    ipc: host                  #   (SGLang-style; avoids /dev/shm sizing issues)
+
+    # Pass-through from .env. A var is only set when .env defines it; an
+    # unset var stays empty, and the entrypoint wrapper omits the matching
+    # config field — Basalt then applies its own built-in default.
+    environment:
+      # Model & behaviour
+      ALLOW_DOWNLOAD: ${ALLOW_DOWNLOAD:-}
+      MODEL_PATH: ${MODEL_PATH:-}
+      CONTEXT: ${CONTEXT:-}
+      KV: ${KV:-}
+      VISION: ${VISION:-}
+      PARALLEL: ${PARALLEL:-}
+      DRAFTER: ${DRAFTER:-}
+      DRAFT_SPEC: ${DRAFT_SPEC:-}
+      GPU: ${GPU:-}
+      # Credentials. API_KEY fixed in .env = deterministic key for clients.
+      # The entrypoint wrapper mirrors it to /root/.basalt-key/.api_key
+      # (basalt-keys volume); if it were empty the wrapper reuses the
+      # volume's key, or generates a fresh one on first start — Basalt
+      # itself never generates a key (it exits(2) when the key file is
+      # empty/missing).
+      API_KEY: ${API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+      # Local timezone for logs.
+      TZ: Europe/Rome
+
+    # 1242 (host) -> 8080 (container, Basalt's internal port) for the API.
+    # 1243 (host, 127.0.0.1 only) -> 8080 (container) for the Basalt web UI.
+    # (1240/1241 belong to the basalt-qwen4 stack; this stack is fully
+    # independent of it.) The proxy overlay does NOT drop these (compose
+    # merges ports lists; the overlay's empty `ports: []` adds nothing) —
+    # they stay open as the local entries, while the public one is nginx on
+    # :443. The UI binding is loopback-only: never accessible from the
+    # Internet.
+    ports:
+      - "${PORT_HOST:-1242}:8080"
+      - "127.0.0.1:${UI_PORT:-1243}:8080"
+
+    # Model + state + tune cache. Fresh download on first boot; reused on
+    # every restart. The API key lives on its own volume (basalt-keys,
+    # mounted at /root/.basalt-key — the same /root/.<engine>-key convention
+    # as the vLLM/SGLang/Strata/Basalt-Qwen4 stacks).
+    volumes:
+      - basalt-data:/data
+      - basalt-keys:/root/.basalt-key
+
+    # One GPU (the RTX 5090).
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+    # GPU-allocator (CUDA pinned memory) headroom.
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+
+    # Clean drain: SIGTERM → Basalt's own handler (the Ctrl+C path: QUIT to
+    # the engine, so a container stop does not orphan it). Give it time for
+    # the KV to flush before the container exits.
+    stop_grace_period: 2m
+
+    # Healthcheck: GET /health with the API key, healthy only once the model
+    # reports "loaded": true. Basalt answers /health with HTTP 200 *while
+    # the model is still loading* ("loaded": false), so a plain curl -f would
+    # pass during the whole load; the grep makes the check honest. First boot
+    # downloads ~18 GB + a one-time tune, so start_period is long;
+    # "starting" is not "unhealthy".
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health | grep -q '\"loaded\": true'"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 7200s      # 2h — matches the download-on-boot window
+
+    networks:
+      basalt-net: null
+
+volumes:
+  # Explicit names = deterministic volumes (the project name is pinned
+  # above), so state survives even if the folder or compose file moves.
+  basalt-data:
+    name: basalt-muse-glimmer-1.5-30b-nvfp4_basalt-data
+  basalt-keys:
+    name: basalt-muse-glimmer-1.5-30b-nvfp4_basalt-keys
+
+networks:
+  basalt-net:
+    driver: bridge
+    # attachable: the proxy services join this network from the overlay file.
+    attachable: true

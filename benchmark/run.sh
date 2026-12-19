@@ -3,7 +3,7 @@
 #
 # Usage (invoke via bash — the scripts are stored in git without the exec bit):
 #   bash run.sh                       Run all benchmarks, default model (qwen)
-#   bash run.sh <model>               Run all benchmarks for a model (qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt)
+#   bash run.sh <model>               Run all benchmarks for a model (qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt|muse-basalt)
 #   bash run.sh <model> <test>        Run a single test for a model
 #   bash run.sh <test>                Backward-compatible single test, default model
 #
@@ -29,7 +29,7 @@ MODEL_SELECTOR="qwen"
 SINGLE_TEST=""
 if [[ -n "${1:-}" ]]; then
     case "$1" in
-        qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt)
+        qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt|muse-basalt)
             MODEL_SELECTOR="$1"
             SINGLE_TEST="${2:-}"
             ;;

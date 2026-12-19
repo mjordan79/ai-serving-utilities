@@ -18,6 +18,7 @@ by Renato Perini (mjordan79)
 | Qwen 4 -- 35B A3B (Strata) | Alibaba | Unsloth | [`strata-qwen4-35b-a3b-nvfp4/`](strata-qwen4-35b-a3b-nvfp4/) | [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) | `unsloth/Qwen4-35B-A3B-GGUF` (UD-Q4_K_XL) on Strata (looped transformer, MTP drafting, vision) |
 | Qwen 4 -- 35B A3B (Basalt) | Alibaba | jesdga95 | [`basalt-qwen4-35b-a3b/`](basalt-qwen4-35b-a3b/) | [jesdga/Qwen4-35B-A3B-Basalt](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) | `jesdga/Qwen4-35B-A3B-Basalt` (NVFP4 `.basalt` pack) on Basalt (Blackwell SM120 fork of Strata, DFlash 2) |
 | Muse Glimmer 30B -- NVFP4 | Meta | RedHatAI | [`vllm-muse-glimmer-30b-nvfp4/`](vllm-muse-glimmer-30b-nvfp4/) | [RedHatAI/Muse-Glimmer-30B-NVFP4](https://huggingface.co/RedHatAI/Muse-Glimmer-30B-NVFP4) | `RedHatAI/Muse-Glimmer-30B-NVFP4` on vLLM (Compressed-Tensors) |
+| Muse Glimmer 1.5 -- 30B (Basalt) | Meta | jesdga95 | [`basalt-muse-glimmer-1.5-30b-nvfp4/`](basalt-muse-glimmer-1.5-30b-nvfp4/) | [jesdga/Muse-Glimmer-1.5-Basalt](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt) | `jesdga/Muse-Glimmer-1.5-Basalt` (NVFP4 `.basalt` pack, DFlash 2, vision) on Basalt ≥ 0.10.0 |
 | Nemotron 3.5 Lightning -- 30B A3B NVFP4 | NVIDIA | NVIDIA | [`vllm-nemotron-3.5-30b-a3b-nvfp4/`](vllm-nemotron-3.5-30b-a3b-nvfp4/) | [nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4) | Hybrid Mamba-MoE (30B total / 3B active) on vLLM (ModelOpt NVFP4 W4A16) |
 | Gemma 4 -- 26B A4B NVFP4 | Google | NVIDIA | [`vllm-gemma-4-26b-a4b-nvfp4/`](vllm-gemma-4-26b-a4b-nvfp4/) | [nvidia/Gemma-4-26B-A4B-NVFP4](https://huggingface.co/nvidia/Gemma-4-26B-A4B-NVFP4) | `nvidia/Gemma-4-26B-A4B-NVFP4` on vLLM (ModelOpt NVFP4, MoE, multimodal) |
 
@@ -61,12 +62,12 @@ The shared benchmark suite lives in [`benchmark/`](benchmark/) and is model-agno
 
 ```bash
 cd benchmark
-bash warmup.sh [qwen|muse|sglang|nemotron|gemma4|qwen4-strata]  # Triton kernel pre-compilation (required first)
-bash run.sh [qwen|muse|sglang|nemotron|gemma4|qwen4-strata] [test]  # benchmark suite (8 tests x 3 iterations)
+bash warmup.sh [qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt|muse-basalt]  # Triton kernel pre-compilation (required first)
+bash run.sh [qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt|muse-basalt] [test]  # benchmark suite (8 tests x 3 iterations)
 bash compare.sh <results_a> <results_b>
 ```
 
-> The suite is model-agnostic by design: all six targets (`qwen`, `muse`, `sglang`, `nemotron`, `gemma4`, `qwen4-strata`) are wired in.
+> The suite is model-agnostic by design: all eight targets (`qwen`, `muse`, `sglang`, `nemotron`, `gemma4`, `qwen4-strata`, `qwen4-basalt`, `muse-basalt`) are wired in.
 
 Results land in `benchmark/results/<model_label>/` (gitignored). See the [Benchmark Suite README](benchmark/README.md) for full documentation.
 

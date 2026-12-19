@@ -20,9 +20,10 @@ MODEL_NEMOTRON_DIR="vllm-nemotron-3.5-30b-a3b-nvfp4"
 MODEL_GEMMA4_DIR="vllm-gemma-4-26b-a4b-nvfp4"
 MODEL_STRATA_DIR="strata-qwen4-35b-a3b-nvfp4"
 MODEL_BASELT_DIR="basalt-qwen4-35b-a3b-nvfp4"
+MODEL_BASELT_MUSE_DIR="basalt-muse-glimmer-1.5-30b-nvfp4"
 
 # Resolve the target model deployment.
-#   $1 = model selector (qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt), default qwen.
+#   $1 = model selector (qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt|muse-basalt), default qwen.
 # Exports:
 #   PROJECT_DIR    — absolute path to the model deployment directory
 #   DIRECT_PORT    — host port published by the model's docker-compose.yml
@@ -43,7 +44,8 @@ resolve_model_target() {
         gemma4)   model_dir="$MODEL_GEMMA4_DIR";   engine="vllm"; served="vllm/nvidia/gemma-4-26b-a4b-nvfp4" ;;
         qwen4-strata) model_dir="$MODEL_STRATA_DIR"; engine="strata"; served="qwen4-35b-a3b-ud-q4_k_xl" ;;
         qwen4-basalt) model_dir="$MODEL_BASELT_DIR"; engine="basalt"; served="Qwen4-35B-A3B" ;;
-        *) echo "ERROR: Unknown model '${selector}'. Valid models: qwen, muse, sglang, nemotron, gemma4, qwen4-strata, qwen4-basalt." >&2; return 1 ;;
+        muse-basalt) model_dir="$MODEL_BASELT_MUSE_DIR"; engine="basalt"; served="Muse-Glimmer-1.5-30B-NVFP4" ;;
+        *) echo "ERROR: Unknown model '${selector}'. Valid models: qwen, muse, sglang, nemotron, gemma4, qwen4-strata, qwen4-basalt, muse-basalt." >&2; return 1 ;;
     esac
     local suite_dir
     suite_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -50,8 +50,9 @@ The model is selected as the first positional argument (default `qwen`):
 | `gemma4` | `vllm-gemma-4-26b-a4b-nvfp4/` | `vllm-gemma4-server` | 1239 |
 | `qwen4-strata` | `strata-qwen4-35b-a3b-nvfp4/` | `strata-qwen4-server` | 1240 |
 | `qwen4-basalt` | `basalt-qwen4-35b-a3b-nvfp4/` | `basalt-qwen4-server` | 1240 |
+| `muse-basalt` | `basalt-muse-glimmer-1.5-30b-nvfp4/` | `basalt-muse-server` | 1242 |
 
-The mapping lives in `lib.sh` (`MODEL_QWEN_DIR` / `MODEL_MUSE_DIR` / `MODEL_SGLANG_DIR` / `MODEL_NEMOTRON_DIR` / `MODEL_GEMMA4_DIR` / `MODEL_STRATA_DIR` / `MODEL_BASELT_DIR`) -- renaming a deployment directory only requires updating that table. The host port and container name are parsed from the selected model's `docker-compose.yml`, and all other variables come from its `.env`:
+The mapping lives in `lib.sh` (`MODEL_QWEN_DIR` / `MODEL_MUSE_DIR` / `MODEL_SGLANG_DIR` / `MODEL_NEMOTRON_DIR` / `MODEL_GEMMA4_DIR` / `MODEL_STRATA_DIR` / `MODEL_BASELT_DIR` / `MODEL_BASELT_MUSE_DIR`) -- renaming a deployment directory only requires updating that table. The host port and container name are parsed from the selected model's `docker-compose.yml`, and all other variables come from its `.env`:
 
 | .env Variable | Auto-Derived | Used For |
 |---------------|--------------|----------|
@@ -85,6 +86,7 @@ bash warmup.sh sglang     # target Qwen 3.8 27B (SGLang)
 bash warmup.sh nemotron   # target Nemotron 3.5 30B A3B (vLLM)
 bash warmup.sh qwen4-strata  # target Qwen4 35B A3B (Strata)
 bash warmup.sh qwen4-basalt  # target Qwen4 35B A3B (Basalt)
+bash warmup.sh muse-basalt   # target Muse Glimmer 1.5 30B (Basalt)
 ```
 
 Auto-detects the selected model's `.env`, recovers the API key via Docker, and sends diverse prompts to pre-compile Triton kernels. **Skip this and your first iteration will be artificially slow.**
@@ -110,12 +112,16 @@ bash run.sh qwen4-strata
 # All tests, Qwen4 35B A3B on Basalt
 bash run.sh qwen4-basalt
 
+# All tests, Muse Glimmer 1.5 30B on Basalt
+bash run.sh muse-basalt
+
 # Single test for a model
 bash run.sh muse 03_code_generation
 bash run.sh sglang 01_simple_chat
 bash run.sh nemotron 02_long_context
 bash run.sh qwen4-strata 01_simple_chat
 bash run.sh qwen4-basalt 01_simple_chat
+bash run.sh muse-basalt 01_simple_chat
 
 # Backward-compatible: test name only, default model
 bash run.sh 01_simple_chat
@@ -165,7 +171,7 @@ simple_chat    3    15    51    241    1820    28.02
 
 ## Notes
 
-- Concurrency differs by target: qwen, muse and gemma4 run with `MAX_NUM_SEQS=1` (one concurrent request), nemotron with `MAX_NUM_SEQS=8`, the sglang target with `MAX_RUNNING_REQUESTS=2`, and the qwen4-strata and qwen4-basalt targets with `PARALLEL=1` (same one-at-a-time regime as `MAX_NUM_SEQS=1`). The suite issues requests sequentially; TPS across targets is comparable only within the same concurrency regime.
+- Concurrency differs by target: qwen, muse and gemma4 run with `MAX_NUM_SEQS=1` (one concurrent request), nemotron with `MAX_NUM_SEQS=8`, the sglang target with `MAX_RUNNING_REQUESTS=2`, and the qwen4-strata, qwen4-basalt and muse-basalt targets with `PARALLEL=1` (same one-at-a-time regime as `MAX_NUM_SEQS=1`). The suite issues requests sequentially; TPS across targets is comparable only within the same concurrency regime.
 - Run both deployments (qwen vs muse) on the **same hardware, same load** for a fair comparison.
 - GPU temperature affects performance. Let the system stabilize between runs.
 - The warmup script is not optional -- Triton kernel compilation on first use adds significant latency.
@@ -219,10 +225,10 @@ The Strata deployment is OpenAI-compatible but has its own quirks that
   LOOP design), so keep benchmark concurrency at one request, like the
   `MAX_NUM_SEQS=1` targets.
 
-### Basalt Specifics (selector `qwen4-basalt`)
+### Basalt Specifics (selectors `qwen4-basalt` and `muse-basalt`)
 
-The Basalt deployment is OpenAI-compatible but has its own quirks that
-`lib.sh` handles automatically:
+Both Basalt deployments are OpenAI-compatible but have their own quirks
+that `lib.sh` handles automatically:
 
 - **Response shape**: non-streaming responses carry no `metrics` block, so
   the suite runs the default wall-clock path (same as Strata). Token counts
@@ -234,8 +240,11 @@ The Basalt deployment is OpenAI-compatible but has its own quirks that
   `/root/.basalt-key/.api_key` (compose service `basalt`, same
   `/root/.<engine>-key/.api_key` convention as the other stacks), and the
   stack's `.env` uses `API_KEY` rather than `VLLM_API_KEY`.
-- **Served model name**: Basalt exposes the model as `Qwen4-35B-A3B` (the
-  preset name from the stack's config), not the long vLLM-style identifier.
+- **Served model name**: Basalt exposes the pack's name, not the long
+  vLLM-style identifier: `Qwen4-35B-A3B` for `qwen4-basalt`,
+  `Muse-Glimmer-1.5-30B-NVFP4` for `muse-basalt` (confirm via `/v1/models`
+  on first boot; the config's `alias` field pins it if the pack default
+  ever changes).
 - **Single-stream serving**: the stack runs with `PARALLEL=1` (DFlash
   2, one slot), so keep benchmark concurrency at one request, like the
   `MAX_NUM_SEQS=1` targets.
