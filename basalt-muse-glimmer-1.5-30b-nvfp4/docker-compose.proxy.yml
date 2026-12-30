@@ -36,7 +36,7 @@ services:
       - LETSENCRYPT_EMAIL=${LETSENCRYPT_EMAIL}
 
   docker-gen:
-    image: nginxproxy/docker-gen:0.18.0
+    image: nginxproxy/docker-gen:0.18.1
     container_name: basalt-muse-docker-gen
     restart: unless-stopped
     networks:
@@ -105,7 +105,7 @@ services:
       - basalt
 
   acme-companion:
-    image: nginxproxy/acme-companion:2.8.3
+    image: nginxproxy/acme-companion:2.8.4
     container_name: basalt-muse-acme
     restart: unless-stopped
     volumes:

@@ -8,8 +8,8 @@ variables (`.env`), mapped onto `basalt serve` flags and a rendered
 config JSON by the image's entrypoint.
 
 Requires **Basalt ≥ 0.10.0** — the release that added the `museglimmer`
-architecture. This stack pins **0.10.0**; the sibling
-`basalt-qwen4-35b-a3b-nvfp4/` stack stays on its own (older) version.
+architecture. This stack pins **0.12.0** (as does the sibling
+`basalt-qwen4-35b-a3b-nvfp4/` stack).
 
 ## The model
 
@@ -95,7 +95,7 @@ of each stack.
 
 ```bash
 # ── From Qwen4 to Muse Glimmer ───────────────────────────────────────────
-# 1. (first time only) build the new 0.10.0 image
+# 1. (first time only) build the new 0.12.0 image
 cd C:\DevOps\ai-serving-utilities\basalt-muse-glimmer-1.5-30b-nvfp4
 docker compose build          # first start: downloads the ~18 GiB pack + per-card tune
 

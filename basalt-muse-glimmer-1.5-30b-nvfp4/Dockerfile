@@ -21,8 +21,8 @@
 # ============================================================
 
 # --- Pinned versions ---------------------------------------------------------
-ARG BASALT_VERSION=0.10.0
-ARG BASALT_ARCHIVE_SHA256=9770620da927d1cb6e6d3e0a5235f04f3cd12d49457ae837060ded0833251392
+ARG BASALT_VERSION=0.12.0
+ARG BASALT_ARCHIVE_SHA256=c8366c300cf896b3bf5221b9a15a52dae27735c1429af51ae7b4712e5f948244
 ARG CUDA_TAG=13.4.3
 
 # --- Stage 1: builder ---------------------------------------------------------
@@ -57,8 +57,9 @@ RUN set -eux; \
 
 # Create the Python venv and install the server dependencies from the
 # release's pyproject.toml (0.10.0 dropped requirements.txt in favour of
-# uv.lock/pyproject). The project is NOT a package (`[tool.uv] package =
-# false`) — `pip install .` has nothing to build; extract its
+# uv.lock/pyproject; 0.12.0 keeps the same layout). The project is NOT a
+# package (`[tool.uv] package = false`) — `pip install .` has nothing to
+# build; extract its
 # `[project].dependencies` instead. huggingface_hub is not a Basalt
 # dependency, but the entrypoint's optional first-boot download
 # (ALLOW_DOWNLOAD=1) uses the venv's `hf` CLI.

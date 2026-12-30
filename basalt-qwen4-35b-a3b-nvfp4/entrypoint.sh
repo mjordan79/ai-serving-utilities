@@ -101,7 +101,12 @@ if [ -n "${EXPERT_CACHE:-}" ]; then
 fi
 
 # Server-level fields. host/port live in the config only (not on the CLI).
+# max-queue / queue-timeout bound the wait for a slot: past the queue depth
+# a request gets an immediate 429, past the timeout a 503 (both with
+# Retry-After). Unset = no limit (Basalt's default).
 SERVER_FIELDS="\"host\": \"0.0.0.0\", \"port\": 8080"
+[ -n "${MAX_QUEUE:-}" ]     && SERVER_FIELDS="${SERVER_FIELDS}, \"max-queue\": ${MAX_QUEUE}"
+[ -n "${QUEUE_TIMEOUT:-}" ] && SERVER_FIELDS="${SERVER_FIELDS}, \"queue-timeout\": ${QUEUE_TIMEOUT}"
 
 # Compose the final JSON.
 if [ -n "$ENGINE_FIELDS" ]; then

@@ -80,6 +80,10 @@ MODEL_ENTRY="{\"model\": \"${PACK_PATH}\""
 #   - The pack carries Meta's DFlash 2 drafter; with it the engine's
 #     default --spec is 16 (DRAFT_SPEC overrides, 0 = drafting off).
 #   - VISION=dynamic is the only vision mode for this model.
+#   - PROMPT_CACHE_EVERY snapshots the KV cache every N prompt tokens
+#     (multiple of 2048 to align with the prompt chunks) so a repeated
+#     prompt resumes from a checkpoint instead of recomputing. The
+#     underlying prompt-cache is on by default (6 checkpoints).
 # There is no PLE_IO / EXPERT_CACHE here: those flags belong to
 # Qwen4-35B-A3B (n-gram table / expert arena) and Muse Glimmer is dense.
 [ -n "${CONTEXT:-}" ]        && MODEL_ENTRY="${MODEL_ENTRY}, \"max-context\": ${CONTEXT}"
@@ -88,12 +92,18 @@ MODEL_ENTRY="{\"model\": \"${PACK_PATH}\""
 [ -n "${PARALLEL:-}" ]       && MODEL_ENTRY="${MODEL_ENTRY}, \"max-running\": ${PARALLEL}"
 [ -n "${DRAFTER:-}" ]        && MODEL_ENTRY="${MODEL_ENTRY}, \"drafter\": \"${DRAFTER}\""
 [ -n "${DRAFT_SPEC:-}" ]     && MODEL_ENTRY="${MODEL_ENTRY}, \"spec\": ${DRAFT_SPEC}"
+[ -n "${PROMPT_CACHE_EVERY:-}" ] && MODEL_ENTRY="${MODEL_ENTRY}, \"prompt-cache-every\": ${PROMPT_CACHE_EVERY}"
 [ -n "${GPU:-}" ]            && MODEL_ENTRY="${MODEL_ENTRY}, \"gpu\": \"${GPU}\""
 
 MODEL_ENTRY="${MODEL_ENTRY}}"
 
 # Server-level fields. host/port live in the config only (not on the CLI).
+# max-queue / queue-timeout bound the wait for a slot: past the queue depth
+# a request gets an immediate 429, past the timeout a 503 (both with
+# Retry-After). Unset = no limit (Basalt's default).
 SERVER_FIELDS="\"host\": \"0.0.0.0\", \"port\": 8080"
+[ -n "${MAX_QUEUE:-}" ]     && SERVER_FIELDS="${SERVER_FIELDS}, \"max-queue\": ${MAX_QUEUE}"
+[ -n "${QUEUE_TIMEOUT:-}" ] && SERVER_FIELDS="${SERVER_FIELDS}, \"queue-timeout\": ${QUEUE_TIMEOUT}"
 
 # Compose the final JSON.
 cat > "$CONFIG_FILE" <<EOF

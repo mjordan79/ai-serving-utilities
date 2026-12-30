@@ -69,7 +69,7 @@ config JSON by the image's entrypoint.
    A restart with the model already downloaded returns to healthy within a
    few minutes.
 
-Note on the healthcheck: Basalt v0.7.2 answers `/health` with HTTP 200 even
+Note on the healthcheck: Basalt v0.12.0 answers `/health` with HTTP 200 even
 while the model is still loading (`"loaded": false`). The compose
 healthcheck therefore requires `"loaded": true` in the body, not just a
 200 — "healthy" always means "model loaded".

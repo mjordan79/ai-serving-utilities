@@ -19,8 +19,8 @@
 # ============================================================
 
 # --- Pinned versions ---------------------------------------------------------
-ARG BASALT_VERSION=0.7.2
-ARG BASALT_ARCHIVE_SHA256=2fea0afddfc95f6860628905c8001d6bb1e65e4514ff6e923c8cc241346aa04d
+ARG BASALT_VERSION=0.12.0
+ARG BASALT_ARCHIVE_SHA256=c8366c300cf896b3bf5221b9a15a52dae27735c1429af51ae7b4712e5f948244
 ARG CUDA_TAG=13.4.3
 
 # --- Stage 1: builder ---------------------------------------------------------
@@ -53,12 +53,17 @@ RUN set -eux; \
     tar xzf "${ARCHIVE}" --strip-components=1; \
     rm -f "${ARCHIVE}"
 
-# Create the Python venv and install server dependencies. huggingface_hub
-# is not in Basalt's requirements.txt, but the entrypoint's optional
-# first-boot download (ALLOW_DOWNLOAD=1) uses the venv's `hf` CLI.
+# Create the Python venv and install the server dependencies from the
+# release's pyproject.toml (0.10.0 dropped requirements.txt in favour of
+# uv.lock/pyproject). The project is NOT a package (`[tool.uv] package =
+# false`) — `pip install .` has nothing to build; extract its
+# `[project].dependencies` instead. huggingface_hub is not a Basalt
+# dependency, but the entrypoint's optional first-boot download
+# (ALLOW_DOWNLOAD=1) uses the venv's `hf` CLI.
 RUN python3 -m venv .venv \
     && .venv/bin/pip install --no-cache-dir --upgrade pip \
-    && .venv/bin/pip install --no-cache-dir -r requirements.txt \
+    && DEPS=$(python3 -c "import tomllib; print(' '.join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))") \
+    && .venv/bin/pip install --no-cache-dir $DEPS \
     && .venv/bin/pip install --no-cache-dir huggingface_hub
 
 # --- Stage 2: runtime ---------------------------------------------------------
@@ -81,13 +86,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /opt/basalt
 
 # Copy the runtime tree from the builder: binaries, server, tools, data,
-# venv, and licenses.
+# project metadata (installed into the venv), and licenses.
 COPY --from=builder /opt/basalt/.venv            /opt/basalt/.venv
 COPY --from=builder /opt/basalt/bin              /opt/basalt/bin
 COPY --from=builder /opt/basalt/serve            /opt/basalt/serve
 COPY --from=builder /opt/basalt/tools            /opt/basalt/tools
 COPY --from=builder /opt/basalt/data             /opt/basalt/data
-COPY --from=builder /opt/basalt/requirements.txt /opt/basalt/requirements.txt
+COPY --from=builder /opt/basalt/pyproject.toml   /opt/basalt/pyproject.toml
+COPY --from=builder /opt/basalt/uv.lock          /opt/basalt/uv.lock
 COPY --from=builder /opt/basalt/LICENSE          /opt/basalt/LICENSE
 COPY --from=builder /opt/basalt/THIRD_PARTY_LICENSES /opt/basalt/THIRD_PARTY_LICENSES
 

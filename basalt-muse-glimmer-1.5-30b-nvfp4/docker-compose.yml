@@ -62,6 +62,9 @@ services:
       PARALLEL: ${PARALLEL:-}
       DRAFTER: ${DRAFTER:-}
       DRAFT_SPEC: ${DRAFT_SPEC:-}
+      PROMPT_CACHE_EVERY: ${PROMPT_CACHE_EVERY:-}
+      MAX_QUEUE: ${MAX_QUEUE:-}
+      QUEUE_TIMEOUT: ${QUEUE_TIMEOUT:-}
       GPU: ${GPU:-}
       # Credentials. API_KEY fixed in .env = deterministic key for clients.
       # The entrypoint wrapper mirrors it to /root/.basalt-key/.api_key
