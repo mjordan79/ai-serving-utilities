@@ -1,3 +1,8 @@
+# vLLM nightly — Muse Glimmer 1.5 30B NVFP4
+# Model: meta-models/Muse-Glimmer-1.5-30B-NVFP4 (ModelOpt mixed precision).
+# Engine image: vllm/vllm-openai:nightly (see Dockerfile; no release tag
+# contains PR #75696 yet — the 1.5 checkpoint requires it).
+# Host port: 1236.
 # Pinned project name: decouples compose state (volumes, networks) from the folder name.
 name: vllm-muse-glimmer-30b-nvfp4
 
@@ -38,10 +43,9 @@ services:
       # default: off.
       - VLLM_WSL2_ENABLE_PIN_MEMORY=1
 
-      # The V2 model runner is the GA default on vLLM 0.30; `=1` states that
-      # default explicitly. One-line fallback to V1 if boot or the first
-      # request fails: set the value to `0`.
-      - VLLM_USE_V2_MODEL_RUNNER=1
+      # Model Runner V1 was removed in v0.36.0: VLLM_USE_V2_MODEL_RUNNER
+      # must stay unset (=0 hard-fails at startup, =1 only warns).
+      # The entrypoint unsets it defensively; do not re-add it here.
 
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
@@ -54,6 +58,7 @@ services:
       - ENABLE_API_KEY
       - DTYPE
       - SAFETENSORS_LOAD_STRATEGY
+      - RELEASE_WEIGHT_PAGE_CACHE
       - TP_SIZE
       - ATTENTION_BACKEND
       - PERFORMANCE_MODE

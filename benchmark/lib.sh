@@ -38,7 +38,7 @@ resolve_model_target() {
     local model_dir engine served
     case "$selector" in
         qwen)     model_dir="$MODEL_QWEN_DIR";  engine="vllm";   served="vllm/unsloth/qwen3.8-27b-nvfp4" ;;
-        muse)     model_dir="$MODEL_MUSE_DIR";  engine="vllm";   served="vllm/redhatai/museglimmer-30b-nvfp4" ;;
+        muse)     model_dir="$MODEL_MUSE_DIR";  engine="vllm";   served="vllm/meta/museglimmer-1.5-30b-nvfp4" ;;
         sglang)   model_dir="$MODEL_SGLANG_DIR"; engine="sglang"; served="sglang/gittensor/qwen3.8-27b-nvfp4-rtx5090" ;;
         nemotron) model_dir="$MODEL_NEMOTRON_DIR"; engine="vllm"; served="vllm/nvidia/nemotron3.5-30b-a3b-nvfp4" ;;
         gemma4)   model_dir="$MODEL_GEMMA4_DIR";   engine="vllm"; served="vllm/nvidia/gemma-4-26b-a4b-nvfp4" ;;

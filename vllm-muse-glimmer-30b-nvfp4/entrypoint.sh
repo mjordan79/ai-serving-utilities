@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -e
 
+# v0.36.0 removed Model Runner V1: validate_environ() hard-fails if
+# VLLM_USE_V2_MODEL_RUNNER is set at all (even =1). Unset it here so a
+# value leaked from the host shell (or a stale compose passthrough) can
+# never break boot; V2 is the only runner now.
+unset VLLM_USE_V2_MODEL_RUNNER
+
 API_KEY_FILE="/root/.vllm-key/.api_key"
 
 # Runtime defaults live here so Compose only passes explicit overrides.
@@ -71,9 +77,9 @@ VLLM_MAX_N_SEQUENCES="${VLLM_MAX_N_SEQUENCES:-16}"
 export VLLM_MAX_N_SEQUENCES
 
 # Model
-MODEL_NAME="${MODEL_NAME:-RedHatAI/Muse-Glimmer-30B-NVFP4}"
+MODEL_NAME="${MODEL_NAME:-meta-models/Muse-Glimmer-1.5-30B-NVFP4}"
 # Name exposed via /v1/models.
-SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-vllm/redhatai/museglimmer-30b-nvfp4}"
+SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-vllm/meta/museglimmer-1.5-30b-nvfp4}"
 DTYPE="${DTYPE:-auto}"
 TP_SIZE="${TP_SIZE:-1}"
 
@@ -110,9 +116,12 @@ ENABLE_AUTO_TOOL_CHOICE="${ENABLE_AUTO_TOOL_CHOICE:-true}"
 ENABLE_PROMPT_TOKENS_DETAILS="${ENABLE_PROMPT_TOKENS_DETAILS:-true}"
 
 # Parsers — muse_glimmer (native since vLLM 0.27.0). They decode the model's
-# channel-scoped output format (`to=self` / `to=user` / ATEM XML tool calls).
-# The reasoning parser forces skip_special_tokens=False — keep both enabled
-# together with --enable-auto-tool-choice.
+# channel-scoped output format (`to=self` / `to=user` / `to=commentary` /
+# ATEM XML tool calls). The 1.5 checkpoint needs the PR #75696 parser
+# revisions (commentary channel) — only present on nightly/main since PR
+# #75696 merged 2026-12-21; no release tag contains it yet. The reasoning parser forces
+# skip_special_tokens=False — keep both enabled together with
+# --enable-auto-tool-choice.
 REASONING_PARSER="${REASONING_PARSER:-muse_glimmer}"
 TOOL_CALL_PARSER="${TOOL_CALL_PARSER:-muse_glimmer}"
 
@@ -122,7 +131,15 @@ GENERATION_CONFIG="${GENERATION_CONFIG:-auto}"
 
 # Loading
 SAFETENSORS_LOAD_STRATEGY="${SAFETENSORS_LOAD_STRATEGY:-prefetch}"
-QUANTIZATION="${QUANTIZATION:-compressed-tensors}"
+# Drop checkpoint files from the OS page cache once all workers have
+# loaded their weights (posix_fadvise DONTNEED on clean pages). Returns
+# roughly the checkpoint size of host RAM. Set to false if a weight
+# reload should re-read from the page cache instead of disk.
+RELEASE_WEIGHT_PAGE_CACHE="${RELEASE_WEIGHT_PAGE_CACHE:-true}"
+# modelopt_mixed is mandatory for this checkpoint: its quant_algo is
+# MIXED_PRECISION, and vLLM hard-fails (ValueError) if --quantization
+# differs from the method resolved from the checkpoint's config.
+QUANTIZATION="${QUANTIZATION:-modelopt_mixed}"
 TRUST_REMOTE_CODE="${TRUST_REMOTE_CODE:-false}"
 
 # Speculative decoding — DFlash draft head (per the recipe). OFF by default:
@@ -130,7 +147,7 @@ TRUST_REMOTE_CODE="${TRUST_REMOTE_CODE:-false}"
 # on a 2x setup with TP_SIZE=2, where the recipe measured ~3.5x decode.
 ENABLE_SPEC_DECODING="${ENABLE_SPEC_DECODING:-false}"
 SPEC_METHOD="${SPEC_METHOD:-dflash}"
-SPEC_MODEL="${SPEC_MODEL:-meta-models/Muse-Glimmer-30B-assistant}"
+SPEC_MODEL="${SPEC_MODEL:-meta-models/Muse-Glimmer-1.5-30B-assistant}"
 SPEC_NUM_TOKENS="${SPEC_NUM_TOKENS:-15}"
 # Per-request speculative-decoding acceptance metrics in the response body
 # (metrics.speculative_decoding): none | summary | detailed. vLLM refuses to
@@ -196,6 +213,11 @@ if [ -n "$MAX_NUM_QUEUED_TOKENS" ]; then
   ADMISSION_ARGS+=(--max-num-queued-tokens "$MAX_NUM_QUEUED_TOKENS")
 fi
 
+RELEASE_PAGE_CACHE_ARGS=()
+if [ "$RELEASE_WEIGHT_PAGE_CACHE" = "true" ]; then
+  RELEASE_PAGE_CACHE_ARGS=(--release-weight-page-cache)
+fi
+
 TRUST_ARGS=()
 if [ "$TRUST_REMOTE_CODE" = "true" ]; then
   TRUST_ARGS=(--trust-remote-code)
@@ -209,6 +231,7 @@ exec vllm serve "$MODEL_NAME" \
   --tensor-parallel-size "$TP_SIZE" \
   --attention-backend "$ATTENTION_BACKEND" \
   --performance-mode "$PERFORMANCE_MODE" \
+  "${RELEASE_PAGE_CACHE_ARGS[@]}" \
   --kv-cache-dtype "$KV_CACHE_DTYPE" \
   --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION" \
   --max-model-len "$MAX_MODEL_LEN" \

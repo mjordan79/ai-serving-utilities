@@ -1,8 +1,8 @@
-# Muse Glimmer 30B NVFP4 -- vLLM Server
+# Muse Glimmer 1.5 30B NVFP4 -- vLLM Server
 
-![NVIDIA](https://img.shields.io/badge/NVIDIA-76B900?style=for-the-badge&logo=nvidia&logoColor=white) ![Red Hat AI](https://img.shields.io/badge/Red%20Hat%20AI-000000?style=for-the-badge&logo=redhat&logoColor=EE0000) ![vLLM](https://img.shields.io/badge/vLLM-4B8BBE?style=for-the-badge&logo=python&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![NVIDIA](https://img.shields.io/badge/NVIDIA-76B900?style=for-the-badge&logo=nvidia&logoColor=white) ![Meta](https://img.shields.io/badge/Meta-0081FB?style=for-the-badge&logo=meta&logoColor=white) ![vLLM](https://img.shields.io/badge/vLLM-4B8BBE?style=for-the-badge&logo=python&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 
-Docker Compose deployment for [RedHatAI/Muse-Glimmer-30B-NVFP4](https://huggingface.co/RedHatAI/Muse-Glimmer-30B-NVFP4) on vLLM (OpenAI-compatible API) -- a dense 29.6B multimodal model (52 layers, 128K context, Apache 2.0) with a ViT-G/14 vision encoder, NVFP4-quantized weights (group-16, Compressed-Tensors format; vision tower and embeddings stay in BF16).
+Docker Compose deployment for [meta-models/Muse-Glimmer-1.5-30B-NVFP4](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4) on vLLM (OpenAI-compatible API) -- a dense 29.6B multimodal model (52 layers, Apache 2.0) with a ViT-G/14 vision encoder, NVFP4-quantized weights in ModelOpt mixed-precision format (`modelopt_mixed`; vision tower and embeddings stay in BF16). Runs on vLLM **nightly** (see *Notes*) -- the 1.5 checkpoint requires upstream PR #75696, which no release tag contains yet.
 
 by Renato Perini (mjordan79)
 
@@ -12,6 +12,7 @@ Muse Glimmer does **not** use JSON tool calls or `think` tags. Its output is **c
 
 - `to=self` -- internal reasoning channel
 - `to=user` -- the final answer channel
+- `to=commentary` -- intermediate commentary channel (1.5)
 - ATEM XML blocks for tool calls
 
 The vLLM `muse_glimmer` reasoning and tool-call parsers (native since vLLM 0.27.0) decode these channels and map them onto the standard `reasoning` / `content` / `tool_calls` response fields. Two consequences:
@@ -32,7 +33,7 @@ There is no `enable_thinking` flag and no `chat_template_kwargs` knob for this m
 - **NVIDIA GPU** with CUDA drivers (tested on GeForce RTX 5090 -- 32 GB VRAM, `TP_SIZE=1`)
 - **NVIDIA Container Toolkit** (natively or on WSL) installed (`nvidia-container-toolkit`)
 - **Docker** + **Docker Compose**
-- **HuggingFace token** for `RedHatAI/Muse-Glimmer-30B-NVFP4`
+- **HuggingFace token** for `meta-models/Muse-Glimmer-1.5-30B-NVFP4`
 
 ### For remote access via HTTPS (optional)
 
@@ -48,8 +49,8 @@ Create a `.env` file in the same directory as `docker-compose.yml` (a filled `.e
 
 ```env
 HF_TOKEN=hf_your_token_here
-MODEL_NAME=RedHatAI/Muse-Glimmer-30B-NVFP4
-QUANTIZATION=compressed-tensors
+MODEL_NAME=meta-models/Muse-Glimmer-1.5-30B-NVFP4
+QUANTIZATION=modelopt_mixed
 HF_CACHE_VOLUME=hf-cache-museglimmer
 #MAX_MODEL_LEN=131072
 MAX_MODEL_LEN=auto
@@ -149,7 +150,7 @@ curl http://localhost:1236/v1/chat/completions \
   -H "Authorization: Bearer YOUR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "RedHatAI/Muse-Glimmer-30B-NVFP4",
+    "model": "vllm/meta/museglimmer-1.5-30b-nvfp4",
     "messages": [
       {"role": "system", "content": "Reasoning strength: medium"},
       {"role": "user", "content": "Hello, who are you?"}
@@ -175,12 +176,13 @@ All parameters are in `docker-compose.yml` under `environment` (values marked *f
 
 | Variable | Default | Description |
 |---|---|---|
-| `MODEL_NAME` | `RedHatAI/Muse-Glimmer-30B-NVFP4` | HuggingFace model name |
-| `QUANTIZATION` | `compressed-tensors` | Quantization backend (the checkpoint's Compressed-Tensors NVFP4 format) |
+| `MODEL_NAME` | `meta-models/Muse-Glimmer-1.5-30B-NVFP4` | HuggingFace model name |
+| `SERVED_MODEL_NAME` | `vllm/meta/museglimmer-1.5-30b-nvfp4` | Name exposed via `/v1/models` |
+| `QUANTIZATION` | `modelopt_mixed` | Quantization backend -- mandatory: the checkpoint's `quant_algo` is `MIXED_PRECISION` and vLLM hard-fails on any other value |
 | `HF_CACHE_VOLUME` | `hf-cache-museglimmer` | Named volume for the HF cache |
 | `MAX_MODEL_LEN` | `131072` | Maximum context length (128K) |
 | `DTYPE` | `auto` | Data type for model weights |
-| `TRUST_REMOTE_CODE` | `false` | Pass `--trust-remote-code`. `false` for this stack (Muse Glimmer is a built-in vLLM architecture and the NVFP4 checkpoint is handled natively via `compressed-tensors` -- no custom HF modeling code expected); set `true` only if the checkpoint fails to load with a `--trust-remote-code` error |
+| `TRUST_REMOTE_CODE` | `false` | Pass `--trust-remote-code`. `false` for this stack (Muse Glimmer is a built-in vLLM architecture and the NVFP4 checkpoint is handled natively via `modelopt_mixed` -- no custom HF modeling code expected); set `true` only if the checkpoint fails to load with a `--trust-remote-code` error |
 | `HF_TOKEN` | *(from `.env`)* | HuggingFace token |
 
 ### Performance
@@ -201,7 +203,7 @@ All parameters are in `docker-compose.yml` under `environment` (values marked *f
 | `ENABLE_HYBRID_KV_CACHE_MANAGER` | `true` | Hybrid (CPU+GPU) KV cache manager |
 | `ENABLE_SPEC_DECODING` | `false` | DFlash speculative decoding (see Notes) |
 | `SPEC_METHOD` | `dflash` | Speculative decoding method |
-| `SPEC_MODEL` | `meta-models/Muse-Glimmer-30B-assistant` | DFlash draft head |
+| `SPEC_MODEL` | `meta-models/Muse-Glimmer-1.5-30B-assistant` | DFlash draft head |
 | `SPEC_NUM_TOKENS` | `15` | Speculative tokens per step |
 | `PER_REQUEST_SPEC_DECODE_METRICS` | `none` | Per-request spec-decode acceptance metrics in the response (`metrics.speculative_decoding`): `none` off \| `summary` \| `detailed` |
 
@@ -209,7 +211,7 @@ All parameters are in `docker-compose.yml` under `environment` (values marked *f
 
 vLLM-Copilot is an **optional** VS Code client for this stack -- the server needs no client-side tuning and serves any OpenAI-compatible consumer out of the box. The parameters below are the recommended entry if you use the extension: a generous `maxOutputTokens` protects the final `to=user` channel from empty-content truncation, and an unset `maxInputTokens` keeps every prompt + `max_tokens` pair inside the 128K window.
 
-Recommended model entry (`vllm/RedHatAI/Muse-Glimmer-30B-NVFP4`):
+Recommended model entry (`vllm/meta/museglimmer-1.5-30b-nvfp4`):
 
 | Parameter | Value | Rationale |
 |---|---|---|
@@ -275,15 +277,15 @@ Hardened against the [vLLM security docs](https://docs.vllm.ai/en/latest/usage/s
 **Residual risks:**
 
 - Port `1236` stays published on the host in proxy mode (see known limitation above) -- LAN-only exposure. The unauthenticated endpoints listed above are reachable on 1236 with no nginx in front.
-- `TRUST_REMOTE_CODE` defaults to `false`: Muse Glimmer loads through vLLM's built-in architecture registry and its NVFP4 weights are consumed natively via `compressed-tensors`, so no remote-code surface is exposed at load. Set `TRUST_REMOTE_CODE=true` only if the checkpoint starts failing with a custom-code / `auto_map` load error; with `true` the flag becomes a supply-chain trust in the Hugging Face repo, not a runtime API surface.
+- `TRUST_REMOTE_CODE` defaults to `false`: Muse Glimmer loads through vLLM's built-in architecture registry and its NVFP4 weights are consumed natively via `modelopt_mixed`, so no remote-code surface is exposed at load. Set `TRUST_REMOTE_CODE=true` only if the checkpoint starts failing with a custom-code / `auto_map` load error; with `true` the flag becomes a supply-chain trust in the Hugging Face repo, not a runtime API surface.
 
 ## Notes
 
-- **vLLM image:** the deployment builds on `vllm/vllm-openai:v0.32.0` (pinned numeric tag, same pattern as the other stacks). v0.28.0 is the first plain release with the native `muse_glimmer` tool-call parser and first-class configs; `v0.27.1` contains none of them and fails at boot (`KeyError: invalid tool call parser: muse_glimmer`). Do not downgrade to a numeric tag below 0.28.0.
+- **vLLM image:** the deployment builds on `vllm/vllm-openai:nightly` -- the only deliberate exception to the other stacks' pinned release tags. The 1.5 checkpoint requires upstream [PR #75696](https://github.com/vllm-project/vllm/pull/75696) (vision config handling in `muse_glimmer.py` and `to=commentary` channel support in both parsers); it merged to `main` on 2026-12-21 but no release tag contains it yet (v0.36.0 predates the merge). Pin a release tag as soon as one includes #75696, then re-test. Trade-off accepted: nightly is a moving target, so the build is not reproducible by tag alone.
 - **`MAX_MODEL_LEN`:** the `.env` and the `.env.example` both ship `MAX_MODEL_LEN=auto` (the example keeps `131072` as a commented reference); the effective context is whatever fits the KV pool budget at boot -- confirm the resolved value in the boot log.
 - **`--generation-config auto`:** if the image rejects the flag on startup, remove the `GENERATION_CONFIG` block from `entrypoint.sh` and rebuild -- sampling then comes from the request payloads. Do **not** run the model greedy either way.
 - **Coexistence with the Qwen deployment:** the two stacks run side by side -- separate compose project names, containers (`vllm-museglimmer-server` vs `vllm-qwen-server`), host ports (`1236` vs `1235`), HF cache and API-key volumes.
-- **Speculative decoding (DFlash):** off by default -- the 5.1 GB draft head (`meta-models/Muse-Glimmer-30B-assistant`, 15 tokens/step) OOMs on a single RTX 5090 (~400 MiB headroom). On a 2x setup with `TP_SIZE=2` the recipe measured ~240 tok/s decode (~3.5x). Enable via `ENABLE_SPEC_DECODING=true` only in that configuration.
+- **Speculative decoding (DFlash):** off by default -- the 5.1 GB draft head (`meta-models/Muse-Glimmer-1.5-30B-assistant`, 15 tokens/step) OOMs on a single RTX 5090 (~400 MiB headroom). On a 2x setup with `TP_SIZE=2` the recipe measured ~240 tok/s decode (~3.5x). Enable via `ENABLE_SPEC_DECODING=true` only in that configuration.
 - **Per-request spec-decode metrics:** `PER_REQUEST_SPEC_DECODE_METRICS` (default `none`) controls the experimental `metrics.speculative_decoding` response field: `summary` adds mean acceptance length, draft acceptance rate and a step-by-draft-length histogram; `detailed` additionally records the ordered per-step accepted/proposed arrays. Reported only for single-sequence requests (`n=1`); independent of `DISABLE_LOG_STATS`. vLLM refuses to start if set to a non-`none` value while speculative decoding is disabled -- DFlash is off by default in this stack, so the variable must stay `none` unless spec decoding is enabled.
 - **VRAM:** with `GPU_MEMORY_UTILIZATION=0.92` on 32 GB, consumption is ~28.8 GB (recipe, model + full 128K KV pool at ~179,647 tokens).
 - **HuggingFace Cache:** the cache is mounted at `/root/.cache/huggingface` and persists across container restarts.

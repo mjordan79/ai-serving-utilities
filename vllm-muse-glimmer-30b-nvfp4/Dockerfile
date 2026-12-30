@@ -1,4 +1,4 @@
-FROM vllm/vllm-openai:v0.32.0
+FROM vllm/vllm-openai:nightly
 
 # Non-interactive apt operations
 ENV DEBIAN_FRONTEND=noninteractive
