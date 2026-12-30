@@ -117,9 +117,16 @@ services:
 
 networks:
   gemma-net:
+    name: vllm-gemma-4-26b-a4b-nvfp4_gemma-net
     attachable: true
 
+# Explicit names: Docker volume identities are independent of the compose
+# project name, so the Let's Encrypt account and issued certificates
+# are reused.
 volumes:
   nginx-certs:
+    name: vllm-gemma-4-26b-a4b-nvfp4_nginx-certs
   nginx-html:
+    name: vllm-gemma-4-26b-a4b-nvfp4_nginx-html
   acme-data:
+    name: vllm-gemma-4-26b-a4b-nvfp4_acme-data

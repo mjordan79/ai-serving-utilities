@@ -3,8 +3,12 @@
 #
 # Usage:
 #   ./compare.sh <results_dir_a> <results_dir_b>
+#   ./compare.sh <results_tsv_a> <results_tsv_b>
 #
-# Finds the latest TSV in each directory and generates a comparison report.
+# A directory argument resolves to its latest TSV. A TSV path argument is
+# used as-is — required when both runs share one results directory (same
+# model + quantization, e.g. an engine-version bump), where "latest in
+# dir" would pick the same file for both sides.
 
 set -euo pipefail
 
@@ -12,36 +16,42 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "${SCRIPT_DIR}/lib.sh"
 
 if [[ $# -lt 2 ]]; then
-    echo "Usage: $0 <results_dir_a> <results_dir_b>"
+    echo "Usage: $0 <results_dir_a|results_tsv_a> <results_dir_b|results_tsv_b>"
     echo ""
-    echo "Finds the latest TSV file in each directory and generates"
-    echo "a side-by-side comparison report."
+    echo "Resolves each argument to a TSV (latest in a directory, or the"
+    echo "file itself) and generates a side-by-side comparison report."
     echo ""
     echo "Example (dir names are produced by run.sh — MODEL_NAME + ' (<quantization>)'"
     echo "sanitized via tr: / → _, . → -, space → -):"
     echo "  $0 'results/unsloth_Qwen3-8-27B-NVFP4-(compressed-tensors)' 'results/RedHatAI-Muse-Glimmer-30B-NVFP4-(compressed-tensors)'"
+    echo ""
+    echo "Same model + quantization, different engine versions (both TSVs in"
+    echo "one directory) — pass the TSV paths explicitly:"
+    echo "  $0 results/nvidia_Gemma-4-26B-A4B-NVFP4-(modelopt_fp4)/results_20261230_182938.tsv <baseline_tsv>"
     exit 1
 fi
 
-DIR_A="$1"
-DIR_B="$2"
+# Resolve one argument to a TSV path, and set its label. File inputs use
+# the timestamped file stem so two runs from one directory stay distinct.
+resolve_tsv() {
+    local arg="$1"
+    if [[ -f "$arg" ]]; then
+        echo "${arg}|${arg%.*}"
+    else
+        # `|| true`: with pipefail, a failing `ls` (no match) would
+        # otherwise abort via set -e before the error branch runs.
+        local tsv
+        tsv=$(ls -t "${arg}"/results_*.tsv 2>/dev/null | head -1 || true)
+        if [[ -z "${tsv:-}" ]]; then
+            echo "ERROR: No TSV found in $arg" >&2
+            exit 1
+        fi
+        echo "${tsv}|$(basename "$arg")"
+    fi
+}
 
-# Find latest TSV in each dir. `|| true`: with pipefail, a failing `ls`
-# (no match) would otherwise abort via set -e before the error branch runs.
-TSV_A=$(ls -t "${DIR_A}"/results_*.tsv 2>/dev/null | head -1 || true)
-TSV_B=$(ls -t "${DIR_B}"/results_*.tsv 2>/dev/null | head -1 || true)
-
-if [[ -z "${TSV_A:-}" ]]; then
-    echo "ERROR: No TSV found in $DIR_A"
-    exit 1
-fi
-if [[ -z "${TSV_B:-}" ]]; then
-    echo "ERROR: No TSV found in $DIR_B"
-    exit 1
-fi
-
-LABEL_A=$(basename "$DIR_A")
-LABEL_B=$(basename "$DIR_B")
+IFS='|' read -r TSV_A LABEL_A <<< "$(resolve_tsv "$1")"
+IFS='|' read -r TSV_B LABEL_B <<< "$(resolve_tsv "$2")"
 
 OUTPUT_DIR="${SCRIPT_DIR}/results/comparison"
 mkdir -p "$OUTPUT_DIR"

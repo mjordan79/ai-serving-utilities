@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -e
 
+# v0.36.0 removed Model Runner V1: validate_environ() hard-fails if
+# VLLM_USE_V2_MODEL_RUNNER is set at all (even =1). Unset it here so a
+# value leaked from the host shell (or a stale compose passthrough) can
+# never break boot; V2 is the only runner now.
+unset VLLM_USE_V2_MODEL_RUNNER
+
 API_KEY_FILE="/root/.vllm-key/.api_key"
 
 # Runtime defaults live here so Compose only passes explicit overrides.
@@ -80,7 +86,7 @@ TP_SIZE="${TP_SIZE:-1}"
 # Memory & Context
 GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.88}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-131072}"
-# FP8 KV is not validated for Gemma 4 on the target platform; leave to the engine.
+# KV cache dtype left to the engine (auto).
 KV_CACHE_DTYPE="${KV_CACHE_DTYPE:-auto}"
 
 # Throughput
@@ -135,6 +141,11 @@ DEFAULT_PRESERVE_THINKING="${DEFAULT_PRESERVE_THINKING:-false}"
 
 # Loading. Gemma 4 is multimodal by default (language-model-only OFF).
 SAFETENSORS_LOAD_STRATEGY="${SAFETENSORS_LOAD_STRATEGY:-prefetch}"
+# Drop checkpoint files from the OS page cache once all workers have
+# loaded their weights (posix_fadvise DONTNEED on clean pages). Returns
+# roughly the checkpoint size of host RAM. Set to false if a weight
+# reload should re-read from the page cache instead of disk.
+RELEASE_WEIGHT_PAGE_CACHE="${RELEASE_WEIGHT_PAGE_CACHE:-true}"
 SKIP_MM_PROFILING="${SKIP_MM_PROFILING:-false}"
 # NVIDIA ModelOpt NVFP4 (W4A16). The checkpoint also declares its quantization
 # config; keep the explicit value overridable for compatibility testing.
@@ -214,6 +225,11 @@ if [ "$SKIP_MM_PROFILING" = "true" ]; then
   SKIP_MM_ARGS=(--skip-mm-profiling)
 fi
 
+RELEASE_PAGE_CACHE_ARGS=()
+if [ "$RELEASE_WEIGHT_PAGE_CACHE" = "true" ]; then
+  RELEASE_PAGE_CACHE_ARGS=(--release-weight-page-cache)
+fi
+
 TRUST_ARGS=()
 if [ "$TRUST_REMOTE_CODE" = "true" ]; then
   TRUST_ARGS=(--trust-remote-code)
@@ -238,6 +254,7 @@ exec vllm serve "$MODEL_NAME" \
   --performance-mode "$PERFORMANCE_MODE" \
   "${LANG_MODEL_ARGS[@]}" \
   "${SKIP_MM_ARGS[@]}" \
+  "${RELEASE_PAGE_CACHE_ARGS[@]}" \
   --kv-cache-dtype "$KV_CACHE_DTYPE" \
   --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION" \
   --max-model-len "$MAX_MODEL_LEN" \

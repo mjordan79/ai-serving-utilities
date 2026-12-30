@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Google%20Gemma-412991?style=flat-square&logo=google&logoColor=white" alt="Google Gemma">
 </a>
 <a href="https://github.com/vllm-project/vllm">
-  <img src="https://img.shields.io/badge/vLLM%20v0.32.0-4B8BBE?style=flat-square" alt="vLLM v0.32.0">
+  <img src="https://img.shields.io/badge/vLLM%20v0.36.0-4B8BBE?style=flat-square" alt="vLLM v0.36.0">
 </a>
 <a href="https://github.com/docker">
   <img src="https://img.shields.io/badge/Docker-EE5A24?style=flat-square" alt="Docker">
@@ -15,11 +15,21 @@
 
 <br/>
 
-# Gemma 4 26B A4B NVFP4 -- vLLM Server
+# Gemma 4 26B A4B NVFP4 -- vLLM Server (v0.36.0)
 
 by Renato Perini (mjordan79)
 
 </div>
+
+vLLM v0.36.0. Model `nvidia/Gemma-4-26B-A4B-NVFP4`, NVFP4
+quantization, engine image `vllm/vllm-openai:v0.36.0`. Host port `1239`.
+
+- Model Runner V1 was removed in v0.36.0, so `VLLM_USE_V2_MODEL_RUNNER`
+  must be unset entirely (even `=1` only warns, `=0` hard-fails at startup).
+  V2 is the only runner.
+- `--release-weight-page-cache` (via `RELEASE_WEIGHT_PAGE_CACHE=true`)
+  drops checkpoint files from the OS page cache once all workers have
+  loaded weights. See the v0.36.0 notes below.
 
 **Prerequisites**
 
@@ -149,7 +159,7 @@ All parameters are in `docker-compose.yml` under `environment` (values marked *f
 |---|---|---|
 | `MODEL_NAME` | `nvidia/Gemma-4-26B-A4B-NVFP4` | HuggingFace model name |
 | `QUANTIZATION` | `modelopt_fp4` | Quantization backend -- NVFP4 (W4A4) via the NVIDIA ModelOpt checkpoint format |
-| `HF_CACHE_VOLUME` | `hf-cache-gemma4` | Named volume for the HF cache |
+| `HF_CACHE_VOLUME` | `hf-cache-gemma4` | Named volume for the HF cache. Its Docker volume is `vllm-gemma-4-26b-a4b-nvfp4_hf-cache-gemma4` |
 | `MAX_MODEL_LEN` | `131072` | Maximum context length |
 | `DTYPE` | `auto` | Data type for model weights |
 | `TRUST_REMOTE_CODE` | `false` | Pass `--trust-remote-code`. `false` for this stack (Gemma 4 is a built-in vLLM architecture and the NVFP4 checkpoint is handled natively via `modelopt_fp4` -- no custom HF modeling code expected); set `true` only if the checkpoint fails to load with a `--trust-remote-code` error |
@@ -204,9 +214,10 @@ All parameters are in `docker-compose.yml` under `environment` (values marked *f
 
 | Variable | Default | Description |
 |---|---|---|
-| `VLLM_WSL2_ENABLE_PIN_MEMORY` | `1` | Hardcoded, WSL2 only: non-blocking per-step host->device staging of attention metadata; also required for the UVA / V2 model runner |
-| `VLLM_USE_V2_MODEL_RUNNER` | `1` | V2 model runner -- the GA default on vLLM 0.30, active without a pin; `VLLM_WSL2_ENABLE_PIN_MEMORY=1` above enables its UVA path on the target WSL2 platform. Gemma 4's V2 + auto-select multimodal-prefix attention path is unvalidated end-to-end -- if boot or the first request fails on V2, add `- VLLM_USE_V2_MODEL_RUNNER=0` to the compose env (one-line fallback; V1 is the validated Gemma 4 path) and recreate the container |
+| `VLLM_WSL2_ENABLE_PIN_MEMORY` | `1` | Hardcoded, WSL2 only: non-blocking per-step host->device staging of attention metadata |
+| `VLLM_USE_V2_MODEL_RUNNER` | *(unset)* | Must not be set: Model Runner V1 was removed in v0.36.0, `=0` hard-fails and `=1` only warns. V2 is the only runner |
 | `SAFETENSORS_LOAD_STRATEGY` | `prefetch` | Weight loading strategy |
+| `RELEASE_WEIGHT_PAGE_CACHE` | `true` | Drop checkpoint files from the OS page cache after load (returns ~checkpoint size of host RAM). `false` disables it. |
 | `VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS` | `1` | Estimate CUDA-graph memory in the profiler (on) |
 | `NVIDIA_VISIBLE_DEVICES` | `all` | GPU passthrough |
 | `NVIDIA_DRIVER_CAPABILITIES` | `compute,utility` | GPU driver capabilities |
@@ -227,8 +238,8 @@ All parameters are in `docker-compose.yml` under `environment` (values marked *f
 
 ## Notes
 
-- **API Key:** enabled by default (`ENABLE_API_KEY=true`). An `sk-<uuid>` is auto-generated on first run and saved to the `vllm-keys` volume at `/root/.vllm-key/.api_key`. Retrieve it with `docker exec vllm-gemma4-server cat /root/.vllm-key/.api_key`. To use a fixed key, set `VLLM_API_KEY` in `.env` (gitignored; compose passes it through and the entrypoint uses it instead of generating one). To disable, change `- ENABLE_API_KEY` to `- ENABLE_API_KEY=false` in `docker-compose.yml`.
-- **MTP (Multi-Token Prediction):** the Gemma 4 checkpoint has no MTP layers -- the model config declares none (unlike the Nemotron 3.5 stack in this repo, whose checkpoint does). vLLM 0.32.0 accepts the `mtp` speculative method; on this model there is simply nothing to draft from. Keep `ENABLE_MTP=false`.
+- **API Key:** enabled by default (`ENABLE_API_KEY=true`). An `sk-<uuid>` is auto-generated on first run and saved to the `vllm-keys` volume (Docker volume `vllm-gemma-4-26b-a4b-nvfp4_vllm-keys`) at `/root/.vllm-key/.api_key`. Retrieve it with `docker exec vllm-gemma4-server cat /root/.vllm-key/.api_key`. To use a fixed key, set `VLLM_API_KEY` in `.env` (gitignored; compose passes it through and the entrypoint uses it instead of generating one). To disable, change `- ENABLE_API_KEY` to `- ENABLE_API_KEY=false` in `docker-compose.yml`.
+- **MTP (Multi-Token Prediction):** the Gemma 4 checkpoint has no MTP layers -- the model config declares none (unlike the Nemotron 3.5 stack in this repo, whose checkpoint does). vLLM 0.36.0 accepts the `mtp` speculative method; on this model there is simply nothing to draft from. Keep `ENABLE_MTP=false`.
 - **Per-request spec-decode metrics:** `PER_REQUEST_SPEC_DECODE_METRICS` (default `none`) controls the experimental `metrics.speculative_decoding` response field: `summary` adds mean acceptance length, draft acceptance rate and a step-by-draft-length histogram; `detailed` additionally records the ordered per-step accepted/proposed arrays. Reported only for single-sequence requests (`n=1`); independent of `DISABLE_LOG_STATS`. vLLM refuses to start if set to a non-`none` value while speculative decoding is disabled -- in this stack MTP is off, so the variable must stay `none`.
 - **VRAM:** with `GPU_MEMORY_UTILIZATION=0.88` on 32 GB, the engine gets ~28.2 GB; this stack coexists with the live Qwen stack on the same card.
 - **HuggingFace Cache:** the cache is mounted at `/root/.cache/huggingface` and persists across container restarts.
@@ -241,13 +252,34 @@ All parameters are in `docker-compose.yml` under `environment` (values marked *f
 - **DuckDNS:** register at [duckdns.org](https://www.duckdns.org), create a subdomain, and ensure it resolves to your public IP. Ports 80 and 443 must be forwarded from your router to the Docker host for Let's Encrypt validation. Set `LETSENCRYPT_DOMAIN` in `.env` to your DuckDNS subdomain.
 - **Let's Encrypt:** no separate registration required. The `acme-companion` container handles certificate issuance and renewal automatically. Provide `LETSENCRYPT_EMAIL` in `.env` for renewal notifications.
 
+## vLLM v0.36.0 notes
+
+- **Model Runner V1 is removed.** `validate_environ()` rejects
+  `VLLM_USE_V2_MODEL_RUNNER` whenever it is set, even to `1`.
+  `entrypoint.sh` unsets it unconditionally.
+- **`--kv-cache-dtype fp8` requires a platform suffix** (`fp8_e4m3` /
+  `fp8_e5m2`; `fp8_e4m3` on Blackwell). A plain `fp8` is rejected.
+- **`--enable-flashinfer-autotune` is deprecated** in favor of
+  `VLLM_FLASHINFER_AUTOTUNE` (`1` / `3` / `5` / `7`). This project does
+  not set an autotune flag.
+- **`--release-weight-page-cache`** drops checkpoint files from the OS
+  page cache once all workers have loaded weights. A weight reload then
+  re-reads from disk instead of the page cache.
+- No other `entrypoint.sh` flag used here was renamed or removed, and the
+  `VLLM_*` env vars used here (`VLLM_USE_V1`, `VLLM_MARLIN_USE_AQG`,
+  `VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS`, etc.) are still accepted.
+- Without the GPU device reservation
+  (`deploy.resources.reservations.devices`) in `docker-compose.yml`, the
+  container starts without GPU injection on Docker Desktop/WSL2 and vLLM
+  fails with `Failed to infer device type`.
+
 ## Known constraints
 
-1. **Unvalidated combo:** V2 model runner + auto-select multimodal-prefix attention + sm120/WSL2 is boot-validated but not yet end-to-end validated. If boot or the first request fails on V2, set `VLLM_USE_V2_MODEL_RUNNER=0` and restart -- one-line fallback, V1 is the validated Gemma 4 path.
+1. **Model Runner V1 removed:** v0.36.0 only ships V2; `VLLM_USE_V2_MODEL_RUNNER` must stay unset.
 2. **Do not force `ATTENTION_BACKEND`:** the mm-prefix path needs a backend with `support_mm_prefix()`; FlashInfer does not. Leave `ATTENTION_BACKEND` empty (auto-select) and set a value only with a backend validated for this stack.
 3. **KV cache FP8 is unvalidated** for Gemma 4 on the target platform -- `KV_CACHE_DTYPE=auto`.
 4. **MTP:** the Gemma 4 checkpoint has no MTP layers; `ENABLE_MTP` must remain `false`.
-5. **transformers:** no pin -- vLLM 0.32.0 handles the Gemma 4 hybrid config natively. If a "heterogeneous config" error reproduces, add `RUN pip install "transformers<5.15"` to the Dockerfile and rebuild.
+5. **transformers:** no pin -- vLLM 0.36.0 handles the Gemma 4 hybrid config natively. If a "heterogeneous config" error reproduces, add `RUN pip install "transformers<5.15"` to the Dockerfile and rebuild.
 6. **Per-request media kwargs are rejected:** vLLM 0.31 drops per-request `mm_processor_kwargs` / `media_io_kwargs` unless the server is started with `--trust-request-mm-kwargs`. The entrypoint does not enable that flag, so any client sending those fields gets a request error (the text-only benchmark suite is unaffected).
 
 ## VRAM escalation ladder
@@ -267,7 +299,7 @@ In VS Code `settings.json`, under `vllm-copilot`, add:
 ```json
 {
   "id": "gemma4",
-  "displayName": "vllm/nvidia/Gemma-4-26B-A4B-NVFP4",
+  "displayName": "vllm/nvidia/Gemma-4-26B-A4B-NVFP4 (v0.36.0)",
   "vllmModelId": "vllm/nvidia/gemma-4-26b-a4b-nvfp4",
   "maxOutputTokens": [32768, 16384, 8192]
 }
@@ -277,9 +309,9 @@ In VS Code `settings.json`, under `vllm-copilot`, add:
 
 ## Security posture
 
-Hardened against the [vLLM security docs](https://docs.vllm.ai/en/latest/usage/security/); the unauthenticated-endpoint list below was probed live on this repo's vLLM stacks; re-probe it after each vLLM upgrade, as endpoint authentication can change between releases.
+Hardened against the [vLLM security docs](https://docs.vllm.ai/en/latest/usage/security/).
 
-**What `--api-key` does not protect:** the key only authenticates `/v1`, `/v2` and `/inference`. The following endpoints answer **without credentials** (probed live): `/invocations` (SageMaker-compatible inference -- a full auth bypass), `/generative_scoring`, `/tokenize`, `/detokenize`, `/scale_elastic_ep`, `/is_scaling_elastic_ep`, `/ping`, `/version`, `/metrics`, `/load`. `/pause`, `/abort_requests`, the dev-mode and weight-update endpoints do not exist in the current image (and dev mode is never enabled).
+**What `--api-key` does not protect:** the key only authenticates `/v1`, `/v2` and `/inference`. The following endpoints answer **without credentials**: `/invocations` (SageMaker-compatible inference -- a full auth bypass), `/generative_scoring`, `/tokenize`, `/detokenize`, `/scale_elastic_ep`, `/is_scaling_elastic_ep`, `/ping`, `/version`, `/metrics`, `/load`. `/pause`, `/abort_requests`, the dev-mode and weight-update endpoints do not exist in the current image (and dev mode is never enabled).
 
 **Controls (nginx, HTTPS path):**
 

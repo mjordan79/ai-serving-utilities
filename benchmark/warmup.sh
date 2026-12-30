@@ -24,7 +24,7 @@ MODEL_SELECTOR="${1:-qwen}"
 case "$MODEL_SELECTOR" in
     qwen|muse|sglang|nemotron|gemma4|qwen4-strata|qwen4-basalt|muse-basalt) ;;
     *)
-        echo "ERROR: Unknown model '${MODEL_SELECTOR}'. Valid models: qwen, muse, sglang, nemotron, gemma4, qwen4-strata, qwen4-basalt."
+        echo "ERROR: Unknown model '${MODEL_SELECTOR}'. Valid models: qwen, muse, sglang, nemotron, gemma4, qwen4-strata, qwen4-basalt, muse-basalt."
         exit 1
         ;;
 esac
