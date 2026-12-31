@@ -1,3 +1,8 @@
+# vLLM v0.36.0 — Nemotron 3.5 Lightning 30B A3B NVFP4
+# Model: nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4 (ModelOpt mixed).
+# Engine image: vllm/vllm-openai:v0.36.0 (see Dockerfile).
+# Host port: 1237.
+#
 # Pinned project name: decouples compose state (volumes, networks) from the folder name.
 name: vllm-nemotron-35-30b-a3b-nvfp4
 
@@ -38,10 +43,9 @@ services:
       # default: off.
       - VLLM_WSL2_ENABLE_PIN_MEMORY=1
 
-      # The V2 model runner is the GA default on vLLM 0.30; `=1` states that
-      # default explicitly. One-line fallback to V1 if boot or the first
-      # request fails: set the value to `0`.
-      - VLLM_USE_V2_MODEL_RUNNER=1
+      # Model Runner V1 was removed in v0.36.0: VLLM_USE_V2_MODEL_RUNNER
+      # must stay unset (=0 hard-fails at startup, =1 only warns).
+      # The entrypoint unsets it defensively; do not re-add it here.
 
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
@@ -54,6 +58,7 @@ services:
       - ENABLE_API_KEY
       - DTYPE
       - SAFETENSORS_LOAD_STRATEGY
+      - RELEASE_WEIGHT_PAGE_CACHE
       - TP_SIZE
       - ATTENTION_BACKEND
       - PERFORMANCE_MODE
@@ -73,7 +78,6 @@ services:
       - MOE_BACKEND
       - LINEAR_BACKEND
       - MAMBA_BACKEND
-      - MAMBA_CACHE_MODE
       - MAMBA_SSU_ALGORITHM
       - MAMBA_SSM_CACHE_DTYPE
       - ENABLE_MAMBA_CACHE_STOCHASTIC_ROUNDING
@@ -86,6 +90,8 @@ services:
       - QUANTIZATION
       - SKIP_MM_PROFILING
       - ENABLE_MTP
+      - SPEC_MODE
+      - DSpark_MODEL
       - MTP_NUM_SPECULATIVE_TOKENS
       - MTP_MOE_BACKEND
       - PER_REQUEST_SPEC_DECODE_METRICS

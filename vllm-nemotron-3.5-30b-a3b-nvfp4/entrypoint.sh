@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -e
 
+# v0.36.0 removed Model Runner V1: validate_environ() hard-fails if
+# VLLM_USE_V2_MODEL_RUNNER is set at all (even =1). Unset it here so a
+# value leaked from the host shell (or a stale compose passthrough) can
+# never break boot; V2 is the only runner now.
+unset VLLM_USE_V2_MODEL_RUNNER
+
 API_KEY_FILE="/root/.vllm-key/.api_key"
 
 # Runtime defaults live here so Compose only passes explicit overrides.
@@ -123,7 +129,8 @@ MOE_BACKEND="${MOE_BACKEND:-}"
 LINEAR_BACKEND="${LINEAR_BACKEND:-}"
 ASYNC_SCHEDULING="${ASYNC_SCHEDULING:-}"
 MAMBA_BACKEND="${MAMBA_BACKEND:-flashinfer}"
-MAMBA_CACHE_MODE="${MAMBA_CACHE_MODE:-align}"
+# --mamba-cache-mode was dropped from the CLI in v0.36.0 (no field in
+# CacheConfig); passing it now hard-fails argument parsing. Do not re-add.
 # Fast SSM Cache — recipe feature: float16 SSM state + stochastic rounding.
 MAMBA_SSM_CACHE_DTYPE="${MAMBA_SSM_CACHE_DTYPE:-float16}"
 ENABLE_MAMBA_CACHE_STOCHASTIC_ROUNDING="${ENABLE_MAMBA_CACHE_STOCHASTIC_ROUNDING:-true}"
@@ -135,10 +142,12 @@ ENABLE_MTP="${ENABLE_MTP:-true}"
 MTP_NUM_SPECULATIVE_TOKENS="${MTP_NUM_SPECULATIVE_TOKENS:-3}"
 # Emits a "moe_backend" key into the MTP speculative config JSON (recipe: triton).
 # Empty string omits the key from the JSON entirely.
-# On vLLM 0.30 this key IS honored: it pins the unquantized MTP-draft
-# model's MoE kernel. When omitted, the draft inherits the target's global
+# Verified still honored on vLLM 0.36.0 (SpeculativeConfig.moe_backend,
+# draft-only override): it pins the unquantized MTP-draft model's MoE
+# kernel. When omitted, the draft inherits the target's global
 # --moe-backend (empty -> the vLLM oracle auto-selects a supported backend
-# per model part).
+# per model part) — an inherited quantized-only backend fails startup
+# rather than falling back, so keep this set while MTP is on.
 MTP_MOE_BACKEND="${MTP_MOE_BACKEND:-triton}"
 # Per-request speculative-decoding acceptance metrics in the response body
 # (metrics.speculative_decoding): none | summary | detailed. vLLM refuses to
@@ -160,6 +169,11 @@ TOOL_CALL_PARSER="${TOOL_CALL_PARSER:-qwen3_coder}"
 
 # Loading
 SAFETENSORS_LOAD_STRATEGY="${SAFETENSORS_LOAD_STRATEGY:-prefetch}"
+# Drop checkpoint files from the OS page cache once all workers have
+# loaded their weights (posix_fadvise DONTNEED on clean pages). Returns
+# roughly the checkpoint size of host RAM. Set to false if a weight
+# reload should re-read from the page cache instead of disk.
+RELEASE_WEIGHT_PAGE_CACHE="${RELEASE_WEIGHT_PAGE_CACHE:-true}"
 SKIP_MM_PROFILING="${SKIP_MM_PROFILING:-true}"
 # ModelOpt quantization: the checkpoint's on-disk quant_algo is
 # MIXED_PRECISION (FP8 dense layers + NVFP4 W4A16 MoE experts). The vLLM
@@ -174,15 +188,28 @@ TRUST_REMOTE_CODE="${TRUST_REMOTE_CODE:-false}"
 # API
 PORT="${PORT:-8000}"
 
+# Speculative-decoding mode (only when ENABLE_MTP=true): mtp = built-in MTP
+# layers in this checkpoint (default); dspark = the separate DSpark draft
+# checkpoint from the upstream recipe. DSpark is untested on sm_120 here —
+# collect MTP acceptance from /metrics first, then A/B it.
+SPEC_MODE="${SPEC_MODE:-mtp}"
+DSpark_MODEL="${DSpark_MODEL:-nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4-DSpark}"
+
 # --- Conditional arguments ---
 SPECULATIVE_ARGS=()
 if [ "$ENABLE_MTP" = "true" ]; then
-  MTP_CONFIG="{\"method\":\"mtp\",\"num_speculative_tokens\":$MTP_NUM_SPECULATIVE_TOKENS"
-  if [ -n "$MTP_MOE_BACKEND" ]; then
-    MTP_CONFIG="$MTP_CONFIG,\"moe_backend\":\"$MTP_MOE_BACKEND\""
+  if [ "$SPEC_MODE" = "dspark" ]; then
+    # DSpark draft is its own checkpoint: no moe_backend key (that key only
+    # overrides the unquantized MTP draft's MoE kernel).
+    SPECULATIVE_ARGS=(--speculative-config "{\"method\":\"dspark\",\"model\":\"$DSpark_MODEL\",\"num_speculative_tokens\":$MTP_NUM_SPECULATIVE_TOKENS}")
+  else
+    MTP_CONFIG="{\"method\":\"mtp\",\"num_speculative_tokens\":$MTP_NUM_SPECULATIVE_TOKENS"
+    if [ -n "$MTP_MOE_BACKEND" ]; then
+      MTP_CONFIG="$MTP_CONFIG,\"moe_backend\":\"$MTP_MOE_BACKEND\""
+    fi
+    MTP_CONFIG="$MTP_CONFIG}"
+    SPECULATIVE_ARGS=(--speculative-config "$MTP_CONFIG")
   fi
-  MTP_CONFIG="$MTP_CONFIG}"
-  SPECULATIVE_ARGS=(--speculative-config "$MTP_CONFIG")
 fi
 
 CHUNKED_PREFILL_ARGS=()
@@ -218,9 +245,6 @@ fi
 MAMBA_ARGS=()
 if [ -n "$MAMBA_BACKEND" ]; then
   MAMBA_ARGS+=(--mamba-backend "$MAMBA_BACKEND")
-fi
-if [ -n "$MAMBA_CACHE_MODE" ]; then
-  MAMBA_ARGS+=(--mamba-cache-mode "$MAMBA_CACHE_MODE")
 fi
 if [ -n "$MAMBA_SSU_ALGORITHM" ]; then
   MAMBA_ARGS+=(--mamba-ssu-algorithm "$MAMBA_SSU_ALGORITHM")
@@ -263,6 +287,11 @@ fi
 SKIP_MM_ARGS=()
 if [ "$SKIP_MM_PROFILING" = "true" ]; then
   SKIP_MM_ARGS=(--skip-mm-profiling)
+fi
+
+RELEASE_PAGE_CACHE_ARGS=()
+if [ "$RELEASE_WEIGHT_PAGE_CACHE" = "true" ]; then
+  RELEASE_PAGE_CACHE_ARGS=(--release-weight-page-cache)
 fi
 
 TRUST_ARGS=()
@@ -309,6 +338,7 @@ exec vllm serve "$MODEL_NAME" \
   --performance-mode "$PERFORMANCE_MODE" \
   "${LANG_MODEL_ARGS[@]}" \
   "${SKIP_MM_ARGS[@]}" \
+  "${RELEASE_PAGE_CACHE_ARGS[@]}" \
   --kv-cache-dtype "$KV_CACHE_DTYPE" \
   --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION" \
   --max-model-len "$MAX_MODEL_LEN" \
