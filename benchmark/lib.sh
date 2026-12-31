@@ -42,7 +42,7 @@ resolve_model_target() {
         sglang)   model_dir="$MODEL_SGLANG_DIR"; engine="sglang"; served="sglang/gittensor/qwen3.8-27b-nvfp4-rtx5090" ;;
         nemotron) model_dir="$MODEL_NEMOTRON_DIR"; engine="vllm"; served="vllm/nvidia/nemotron3.5-30b-a3b-nvfp4" ;;
         gemma4)   model_dir="$MODEL_GEMMA4_DIR";   engine="vllm"; served="vllm/nvidia/gemma-4-26b-a4b-nvfp4" ;;
-        qwen4-strata) model_dir="$MODEL_STRATA_DIR"; engine="strata"; served="qwen4-35b-a3b-ud-q4_k_xl" ;;
+        qwen4-strata) model_dir="$MODEL_STRATA_DIR"; engine="strata"; served="qwen4-35b-a3b-ultra" ;;
         qwen4-basalt) model_dir="$MODEL_BASELT_DIR"; engine="basalt"; served="Qwen4-35B-A3B" ;;
         muse-basalt) model_dir="$MODEL_BASELT_MUSE_DIR"; engine="basalt"; served="Muse-Glimmer-1.5-30B-NVFP4" ;;
         *) echo "ERROR: Unknown model '${selector}'. Valid models: qwen, muse, sglang, nemotron, gemma4, qwen4-strata, qwen4-basalt, muse-basalt." >&2; return 1 ;;

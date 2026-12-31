@@ -1,30 +1,33 @@
-# Strata — Qwen4-35B-A3B (GGUF) on Docker
+# Strata — Qwen4-35B-A3B (Strata Ultra) on Docker
 
 Docker stack that serves **Qwen4-35B-A3B** via **Strata LLM** on a single
 **RTX 5090**: a base `docker-compose.yml`, an optional
 `docker-compose.proxy.yml` overlay (nginx + HTTPS + Let's Encrypt), and all
 configuration in environment variables (`.env`), mapped onto `strata launch`
-flags by the image's entrypoint.
+flags by the image's entrypoint. Base image: `ghcr.io/niko1221/strata:0.2.47-cuda13`
+(engine 0.1.97).
 
 ## The model
 
 - **Qwen4-35B-A3B** is a Mixture-of-Experts with **35B total / 3B active**
-  parameters per token. This stack serves the **Unsloth `UD-Q4_K_XL`** GGUF
-  (~36 GB), downloaded automatically on first boot.
-- **Why it fits one 5090 (32 GB):** only the active trunk (~3B) and a small
-  int8 KV cache live in VRAM, while the expert arena stays in system RAM
-  behind Strata's *looped transformer* (`LOOP=on`). Expect high host-RAM
-  usage by design.
-- **Speculative decoding** is on via `DRAFTING=auto`, which enables the MTP
-  draft layer for this model.
+  parameters per token. This stack serves the **Strata Ultra** `.strata` pack
+  (~28 GB, built for 32 GiB cards), downloaded automatically on first boot
+  (plus PLE, MTP and vision sidecars).
+- **Why it fits one 5090 (32 GB):** the Ultra pack runs on the main engine
+  with experts resident in VRAM (those that do not fit spill to host RAM on
+  the CPU pool) and an int8 KV cache. `LOOP=off` (the upstream default): the
+  looped transformer stays off, so the main route's batch slots
+  (`PARALLEL`) work.
+- **Speculative decoding** is on via `DRAFTING=auto`, which uses a drafter
+  already in `/data` and never downloads one at start.
 - **Vision** is on via `VISION=on`: the model accepts image inputs (a
   ~0.9 GB picture-reader file is downloaded with the model on first boot).
 
 ## Requirements
 
 1. Docker + Compose + the **NVIDIA Container Toolkit** on the host.
-2. ~40 GB of disk for the model and ~36 GB of free host RAM headroom
-   (expert arena + KV).
+2. ~40 GB of disk for the model and sidecars and ~36 GB of free host RAM
+   headroom (spill pool + KV).
 3. `PORT_HOST` (default `1240`) free on the host.
 4. Only for HTTPS: an Internet-reachable machine with a public DNS name
    (e.g. DuckDNS) pointing at its IP.
@@ -61,12 +64,13 @@ flags by the image's entrypoint.
    `--build` builds the thin image on top of the official Strata base; it
    is needed on the first start and whenever you change the base image tag.
 
-   **The first start downloads the model (~36 GB) and runs a one-time
-   per-card tune**, so it takes a while: minutes on a fast link, ~40+
-   minutes otherwise. The container stays `starting` (not `unhealthy`) for
-   the whole window — `start_period: 7200s` in the healthcheck covers it.
-   A restart with the model already downloaded returns to healthy within a
-   few minutes.
+   **The first start downloads the Ultra pack (~28 GB) and sidecars and
+   runs a one-time per-card tune**, so it takes a while: minutes on a fast
+   link, ~40+ minutes otherwise. The container stays `starting` (not
+   `unhealthy`) for the whole window — `start_period: 7200s` in the
+   healthcheck covers it. A restart with the model already downloaded
+   returns to healthy within a few minutes. After a Strata/engine bump,
+   set `RETUNE=1` once so the tune is re-measured for the new engine.
 
 ## Using the API
 
@@ -99,16 +103,18 @@ own default. The main ones:
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `FAMILY`  | `qwen4-35b-a3b` | model family |
-| `MODEL`   | `UD-Q4_K_XL`    | GGUF quantization (Unsloth) |
-| `ALLOW_DOWNLOAD` | `1` | download the GGUF into `/data` on first boot |
-| `LOOP`    | `on`            | looped transformer (experts in host RAM) |
-| `DRAFTING`| `auto`          | MTP draft layer (speculative decoding) |
-| `KV`      | `int8`          | KV cache dtype (low VRAM) |
+| `MODEL`   | `Ultra`         | `.strata` build (Compact / Balanced / Ultra) or a GGUF quant (e.g. `UD-Q4_K_XL`) |
+| `ALLOW_DOWNLOAD` | `1` | download the pack into `/data` on first boot; also keeps the start going if an older volume layout is left unread |
+| `LOOP`    | `off`           | looped transformer (2-step recurrent pass, Qwen4-35B-A3B only). Off by default upstream; `off` also clears an earlier `on` from the saved preset. `on` trades speed for quality and forces `PARALLEL=1` |
+| `DRAFTING`| `auto`          | drafter: `auto` (already in `/data`, never downloads), `mtp`, `dflash2`, or `off` |
+| `KV`      | `int8`          | KV cache dtype (low VRAM); also `q4_0`, `k8v4`, `fp16` |
 | `VISION`  | `on`            | image inputs (`off` = text-only; also `gpu` / `cpu`) |
+| `VISION_TOKENS` | `1024`    | max image tokens per picture (reader default) |
 | `TUNE`    | `quick`         | one-time per-card tune |
-| `DRAFT_VOCAB` | *(empty)*    | draft vocab size override for MTP drafting |
-| `CONTEXT` | *(empty)*       | context window in tokens, e.g. `32768` |
-| `PARALLEL`| `1`             | concurrent streams — **keep at 1** while `LOOP=on` (see notes below) |
+| `RETUNE`  | *(empty)*       | `1` re-measures the tune (set once after a Strata/engine bump) |
+| `DRAFT_VOCAB` | *(empty)*    | draft vocab: `cjk` \| `en` \| `cyrillic` \| `fr` \| `latin` |
+| `CONTEXT` | *(empty)*       | context window, e.g. `32k`, `128k` (unset = largest that fits) |
+| `PARALLEL`| `4`             | concurrent streams (main route `--batch N`, 1–8). Unset = fit-to-card (up to 8 at 32K on a 32 GiB card). `LOOP=on` forces 1 |
 | `MODEL_PATH` | *(empty)*    | use pre-fetched model files instead of downloading |
 | `GPU`     | *(empty)*       | which GPU to use |
 | `API_KEY` | *(empty)*       | fixed API key (16+ chars); empty = reuse the key on the `strata-keys` volume, or let Strata generate one on first boot |
@@ -122,8 +128,13 @@ Two dedicated Docker volumes hold everything persistent:
 
 | Volume | Contents |
 |--------|----------|
-| `strata-qwen4-35b-a3b-nvfp4_strata-data` → `/data` | GGUF model (~36 GB), Strata state, per-card tuning |
+| `strata-qwen4-35b-a3b-nvfp4_strata-data` → `/data` | Ultra pack (~28 GB) + PLE/MTP/vision sidecars under `/data/Strata-data`, Strata state, per-card tuning |
 | `strata-qwen4-35b-a3b-nvfp4_strata-keys` → `/keys` | API key file (`/root/.strata-key/.api_key`) |
+
+The 0.2.47 entrypoint moves model files from the older image layout
+(`/data/models`, `/data/packs`, `/data/mtp`) into `/data/Strata-data`
+automatically (a rename inside the volume, no re-download) and drops saved
+run settings that name engine folders the new image does not have.
 
 The proxy overlay additionally creates `nginx-certs`, `nginx-html` and
 `acme-data` for TLS.
@@ -148,30 +159,33 @@ The per-card tuning produced on first boot lives in a preset inside the
 
 ## Notes & known constraints
 
-- **`PARALLEL=1` is required while `LOOP=on`.** Strata 0.2.28's VRAM-based
-  auto-fit stores `parallel=4` for this GGUF build, and engine 0.1.76
-  rejects `--batch > 0` when the loop-adapter is active (crash-loop at
-  startup). The `.env` default passes `PARALLEL=1` explicitly, which
-  overrides the auto-fit. If a future Strata/engine release supports
-  batch>0 with the loop-adapter, it can be raised and verified.
+- **`PARALLEL` on the main route.** `.strata` builds run on the main engine
+  (since 0.2.32/0.2.34; `strata-q4-lite` is gone) and support `--batch N`
+  slots, 1–8. Unset `PARALLEL` for fit-to-card (the rule gives up to 8 at
+  32K context on a 32 GiB card); this stack starts at `PARALLEL=4` as a
+  measured-safe point. `LOOP=on` forces one request at a time regardless.
+  Raise only after an A/B benchmark — per-chat decode drops as slots grow.
+  (The old GGUF path never got slots: `parallel_for` returns 1 for GGUF
+  builds.)
 - **Ports:** `1240` (host) → `8080` (container). With the proxy overlay
   nginx also listens on 443 and proxies to the same container, so the
   local `1240` entry keeps working alongside the public HTTPS one.
 - **Clean stop:** `stop_grace_period: 2m` lets the MoE drain its KV before
   the container exits (`SIGTERM` → `strata launch --stop`).
-- **Concurrency caveat:** with `PARALLEL=1` the server handles one request
-  at a time; queue clients accordingly (the benchmark suite runs the same
-  regime).
 
 ## Updating
 
 To move to a newer Strata release, change the tag in `ARG BASE_IMAGE` in
-the `Dockerfile` (the Qwen4 engine requires Strata >= 0.2.26), then:
+the `Dockerfile`, then:
 
 ```bash
 docker compose up -d --build
 ```
 
-If the new engine invalidates the tuning, delete the tune preset in the
-`strata-data` volume (or drop and recreate the volume — it also holds the
-downloaded GGUF) so the stack re-tunes on the next boot.
+Set `RETUNE=1` once after the bump so the per-card tune is re-measured for
+the new engine (the tuned preset is reused otherwise). The entrypoint
+drops saved run settings that name engine folders the new image lacks;
+model files are kept. To go back to the previous checkpoint, restore
+`MODEL=UD-Q4_K_XL` / `LOOP=on` / `PARALLEL=1` in `.env` — the GGUF files
+stay in the volume if the image's legacy-layout move did not consume
+them; otherwise `ALLOW_DOWNLOAD=1` re-downloads them.

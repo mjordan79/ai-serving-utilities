@@ -7,7 +7,8 @@
 # wheels, a handful of OS libs, the verified engine package) — there is no
 # package layer to "update". To track a newer Strata release bump the tag
 # below, then:  docker compose up -d --build
-ARG BASE_IMAGE=ghcr.io/niko1221/strata:0.2.28-cuda13
+# 0.2.47 bundles engine 0.1.97 (STRATA_IMAGE_ENGINE_LABEL in the image).
+ARG BASE_IMAGE=ghcr.io/niko1221/strata:0.2.47-cuda13
 FROM ${BASE_IMAGE}
 
 # keep the official entrypoint around; our wrapper execs it at the end

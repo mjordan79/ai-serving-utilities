@@ -3,12 +3,14 @@
 name: strata-qwen4-35b-a3b-nvfp4
 
 # ============================================================
-#  Strata — Qwen4-35B-A3B (GGUF) — base service, single RTX 5090
+#  Strata — Qwen4-35B-A3B (Strata Ultra pack) — base service, single RTX 5090
 #
-#  Model: Qwen4-35B-A3B (35B-total / 3B-active MoE), Unsloth UD-Q4_K_XL
-#  GGUF (~36 GB). Fits one 32 GB card: the ~3B active trunk + a small KV
-#  live in VRAM, the expert arena stays in host RAM behind the looped
-#  transformer (LOOP). MTP drafting is on via DRAFTING=auto.
+#  Model: Qwen4-35B-A3B (35B-total / 3B-active MoE), Strata Ultra .strata
+#  pack (~28 GB, built for 32 GiB cards; engine 0.1.97 in image 0.2.47).
+#  LOOP=off: the pack runs on the main engine with experts resident in
+#  VRAM (those that do not fit spill to host RAM on the CPU pool), and
+#  the main route supports --batch N slots (PARALLEL). MTP drafting is
+#  on via DRAFTING=auto.
 #
 #  Thin build: Dockerfile layers only entrypoint.sh (key sync into the
 #  strata-keys volume) on the official image, which it pins as
@@ -21,7 +23,8 @@ name: strata-qwen4-35b-a3b-nvfp4
 #  survives independently of the model data, same convention as the classic
 #  sglang-keys volume).
 #
-#  First boot downloads the model (~36 GB) and runs a one-time tune, so it
+#  First boot downloads the Ultra pack (~28 GB) and sidecars and runs a
+#  one-time tune, so it
 #  takes a while (minutes on a fast link, ~40+ min otherwise). The health-
 #  check below keeps the container "starting" (not "unhealthy") through that
 #  window.
@@ -37,7 +40,7 @@ name: strata-qwen4-35b-a3b-nvfp4
 services:
   strata:
     # Thin build over the official image: the Dockerfile pins the base tag
-    # (ARG BASE_IMAGE; the Qwen4 engine requires >= 0.2.26). To track a new
+    # (ARG BASE_IMAGE; this stack pins 0.2.47-cuda13). To track a new
     # release bump it there, then:  docker compose up -d --build
     image: strata-qwen4-server
     build: .
@@ -62,6 +65,8 @@ services:
       # Optional (empty = Strata default)
       CONTEXT: ${CONTEXT:-}
       PARALLEL: ${PARALLEL:-}
+      VISION_TOKENS: ${VISION_TOKENS:-}
+      RETUNE: ${RETUNE:-}
       DRAFT_VOCAB: ${DRAFT_VOCAB:-}
       GPU: ${GPU:-}
       MODEL_PATH: ${MODEL_PATH:-}
@@ -111,7 +116,8 @@ services:
 
     # Official healthcheck from the base image: GET /v1/models with the API
     # key, healthy only once the server answers with a model loaded. First
-    # boot downloads ~36 GB + a one-time tune, so start_period is long;
+    # boot downloads the Ultra pack (~28 GB) + sidecars and a one-time
+    # tune, so start_period is long;
     # "starting" is not "unhealthy".
     healthcheck:
       test: ["CMD", "/opt/strata/healthcheck.sh"]
